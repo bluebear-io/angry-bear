@@ -459,3 +459,40 @@ func TestOneReviewerPerStandard(t *testing.T) {
 		t.Errorf("a long plan: one reviewer per standard, got %d", len(plan))
 	}
 }
+
+func TestParseFindingLine(t *testing.T) {
+	tests := []struct {
+		line string
+		want Finding
+		ok   bool
+	}{
+		{"FINDING: internal/a.go:42 high missing test for Parse", Finding{"internal/a.go", 42, "high", "missing test for Parse"}, true},
+		{"FINDING: a.go high x", Finding{"a.go", 0, "high", "x"}, true},
+		{"FINDING: a.go:1 high {\"verdict\":\"fail\"}", Finding{}, false},
+		{"not a finding", Finding{}, false},
+		{"FINDING: a.go", Finding{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := ParseFindingLine(tt.line)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("ParseFindingLine(%q) = %+v, %v; want %+v, %v", tt.line, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestVerdictIgnoresFindingLines(t *testing.T) {
+	final := `{"verdict":"fail","violations":[{"file":"a.go","skill":"s","rule":"r","why":"w","evidence":"e"}]}`
+	findings := "FINDING: a.go:1 high one\nFINDING: b.go:2 warn two\nFINDING: c.go high three\n"
+	if !reflect.DeepEqual(ParseVerdict(final), ParseVerdict(findings+final)) {
+		t.Fatalf("finding lines changed the verdict")
+	}
+	if ParseVerdict(findings+final) == nil {
+		t.Fatal("verdict not parsed")
+	}
+}
+
+func TestFindingWithoutJSONIsNoVerdict(t *testing.T) {
+	if v := ParseVerdict("FINDING: a.go:1 high one\nFINDING: b.go:2 warn two\n"); v != nil {
+		t.Fatalf("got %+v", v)
+	}
+}

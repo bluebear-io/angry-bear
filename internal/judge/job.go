@@ -91,7 +91,21 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder
 		defer cancel()
 	}
 	onEvent := func(e SessionEvent) {
-		rec.Emit(RunEvent{Type: e.Kind, Checker: label, Tool: e.Tool, Path: e.Path, Text: e.Text})
+		if e.Kind != EventText {
+			rec.Emit(RunEvent{Type: e.Kind, Checker: label, Tool: e.Tool, Path: e.Path, Text: e.Text})
+			return
+		}
+		var rest []string
+		for _, line := range strings.Split(e.Text, "\n") {
+			if f, ok := ParseFindingLine(line); ok {
+				rec.Emit(RunEvent{Type: EventFinding, Checker: label, File: f.File, Line: f.Line, Severity: f.Severity, Summary: f.Summary})
+			} else if strings.TrimSpace(line) != "" {
+				rest = append(rest, line)
+			}
+		}
+		if len(rest) > 0 {
+			rec.Emit(RunEvent{Type: EventText, Checker: label, Text: strings.Join(rest, "\n")})
+		}
 	}
 	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
 	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}

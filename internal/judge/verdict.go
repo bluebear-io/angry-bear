@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+const findingPrefix = "FINDING:"
 
 // Severities of a violation.
 const (
@@ -37,10 +40,51 @@ type Verdict struct {
 	Seconds    int         `json:"seconds,omitempty"`
 }
 
+// Finding is one progress line a checker prints as it finds a violation.
+type Finding struct {
+	File     string
+	Line     int
+	Severity string
+	Summary  string
+}
+
+// ParseFindingLine reads `FINDING: <file>[:<line>] <severity> <summary>`. A
+// line with a brace is refused, so a finding can never pass for the verdict.
+func ParseFindingLine(line string) (Finding, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), findingPrefix)
+	if !ok || strings.ContainsAny(rest, "{}") {
+		return Finding{}, false
+	}
+	parts := strings.Fields(rest)
+	if len(parts) < 3 {
+		return Finding{}, false
+	}
+	f := Finding{File: parts[0], Severity: parts[1], Summary: strings.Join(parts[2:], " ")}
+	if i := strings.LastIndex(f.File, ":"); i > 0 {
+		if n, err := strconv.Atoi(f.File[i+1:]); err == nil {
+			f.File, f.Line = f.File[:i], n
+		}
+	}
+	return f, true
+}
+
+// afterLastFinding is the text after the last line that starts with FINDING:
+// (the whole text when there is none).
+func afterLastFinding(text string) string {
+	lines := strings.SplitAfter(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), findingPrefix) {
+			return strings.Join(lines[i+1:], "")
+		}
+	}
+	return text
+}
+
 // ParseVerdict reads a verdict object from a session's answer text: the first
-// `{` to the last `}`. It returns nil when there is none or it is not a
-// pass / fail verdict.
+// `{` to the last `}` after the last FINDING: line. It returns nil when there
+// is none or it is not a pass / fail verdict.
 func ParseVerdict(text string) *Verdict {
+	text = afterLastFinding(text)
 	start := strings.Index(text, "{")
 	end := strings.LastIndex(text, "}")
 	if start < 0 || end <= start {

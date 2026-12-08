@@ -19,7 +19,8 @@ Never ask for anything the task, the skills and CLAUDE.md do not already require
 // NoNewHunting limits a follow-up to the earlier findings and the fix.
 const NoNewHunting = "No new hunting in lines the fix did not change: a problem there that the previous refusal did not name is not reported."
 
-const checkerFormat = `Answer with ONLY one JSON object and nothing else:
+const checkerFormat = `As you find each violation, first print one line: FINDING: <file>:<line> <severity> <one-line summary> (no braces). End with the JSON object below.
+Answer with ONLY one JSON object and nothing else:
 {"verdict":"pass"|"fail","violations":[{"file":"<repo path>","line":<number or 0>,"skill":"<skill>","rule":"<the rule, quoted>","why":"<what the change does against it>","evidence":"<for a block: the failing case or the exact rule text broken>","severity":"block"|"warn"}]}
 "verdict" is "fail" exactly when a "block" violation exists.`
 

@@ -135,3 +135,36 @@ func TestRunJobRecordsSessionEvents(t *testing.T) {
 		t.Errorf("the parent's tool use is recorded under its label: %+v", evs)
 	}
 }
+
+func TestRunJobSplitsFindingLinesFromText(t *testing.T) {
+	j, st := newJob(t, 1)
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		req.OnEvent(SessionEvent{Kind: EventText, Text: "checking\nFINDING: a.go:7 high bad thing\n\nmore"})
+		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	dir := filepath.Join(st.Dir, "runs")
+	runs, err := ListRuns(dir)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("one run is recorded: %v %v", runs, err)
+	}
+	_, evs, err := ReadRun(dir, runs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var findings, texts []RunEvent
+	for _, e := range evs {
+		switch e.Type {
+		case EventFinding:
+			findings = append(findings, e)
+		case EventText:
+			texts = append(texts, e)
+		}
+	}
+	if len(findings) == 0 || findings[0].File != "a.go" || findings[0].Line != 7 || findings[0].Severity != "high" || findings[0].Summary != "bad thing" {
+		t.Errorf("finding event: %+v", findings)
+	}
+	if len(texts) == 0 || texts[0].Text != "checking\nmore" {
+		t.Errorf("remaining lines are one text event: %+v", texts)
+	}
+}

@@ -5,7 +5,6 @@ package tui
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/scanner"
 	"github.com/bluebear-io/angry-bear/internal/state"
 )
@@ -362,7 +362,7 @@ func (d Dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Delete the events.log file
 				home, _ := os.UserHomeDir()
 				if home != "" {
-					_ = os.Remove(filepath.Join(home, ".angry-bear", "events.log"))
+					_ = os.Remove(events.LogPath(home))
 				}
 			}
 			return d, nil
@@ -812,9 +812,9 @@ func (d Dashboard) renderEventLog(width, height int) string {
 	}
 
 	// Parse all events, then apply filters.
-	parsedRows := parseAllEvents(d.eventLines)
+	parsedRows := events.ParseAll(d.eventLines)
 
-	var allRows []ParsedEvent
+	var allRows []events.Event
 	for _, r := range parsedRows {
 		if !d.matchesFilters(r.Action, r.Project, r.Session, r.Agent, r.Tool, r.Skill) {
 			continue
@@ -880,7 +880,7 @@ func (d Dashboard) renderEventLog(width, height int) string {
 func (d *Dashboard) uniqueColumnValues(col filterCol) []string {
 	seen := make(map[string]bool)
 	var vals []string
-	for _, ev := range parseAllEvents(d.eventLines) {
+	for _, ev := range events.ParseAll(d.eventLines) {
 		var val string
 		switch col {
 		case filterAction:
@@ -973,7 +973,7 @@ func (d *Dashboard) jumpToLogEntry() {
 		return
 	}
 
-	ev, ok := parseEventLine(d.eventLines[d.logScroll.Cursor], d.logScroll.Cursor)
+	ev, ok := events.Parse(d.eventLines[d.logScroll.Cursor], d.logScroll.Cursor)
 	if !ok {
 		return
 	}
@@ -1005,7 +1005,7 @@ func (d *Dashboard) jumpToLogEntry() {
 func (d *Dashboard) LoadEventLog(projectRoot string) {
 	d.projectRoot = projectRoot
 	home, _ := os.UserHomeDir()
-	logPath := filepath.Join(home, ".angry-bear", "events.log")
+	logPath := events.LogPath(home)
 	data, err := os.ReadFile(logPath)
 	if err != nil {
 		d.eventLines = nil

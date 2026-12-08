@@ -1,11 +1,14 @@
-// event_parser_test.go tests the structured parser for pipe-delimited event log lines.
-package tui
+// parse_test.go tests the structured parser for pipe-delimited event log lines.
+package events
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-func TestParseEventLine_8ColFormat(t *testing.T) {
+func TestParse_8ColFormat(t *testing.T) {
 	line := "2026-04-13T00:00:00Z | blueden | claude | abc12 | Edit | src/main.go | BLOCK | git"
-	ev, ok := parseEventLine(line, 5)
+	ev, ok := Parse(line, 5)
 
 	if !ok {
 		t.Fatal("expected parse to succeed for 8-col format")
@@ -42,9 +45,9 @@ func TestParseEventLine_8ColFormat(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_7ColFormat(t *testing.T) {
+func TestParse_7ColFormat(t *testing.T) {
 	line := "2026-04-13T00:00:00Z | claude | abc12 | Write | test.ts | ALLOW | linear"
-	ev, ok := parseEventLine(line, 0)
+	ev, ok := Parse(line, 0)
 
 	if !ok {
 		t.Fatal("expected parse to succeed for 7-col format")
@@ -72,9 +75,9 @@ func TestParseEventLine_7ColFormat(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_6ColFormat(t *testing.T) {
+func TestParse_6ColFormat(t *testing.T) {
 	line := "2026-04-13T00:00:00Z | cursor | Bash | /tmp/test | ALLOW | sst"
-	ev, ok := parseEventLine(line, 2)
+	ev, ok := Parse(line, 2)
 
 	if !ok {
 		t.Fatal("expected parse to succeed for 6-col format")
@@ -93,9 +96,9 @@ func TestParseEventLine_6ColFormat(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_SkillLoad(t *testing.T) {
+func TestParse_SkillLoad(t *testing.T) {
 	line := "2026-04-13T00:00:00Z | blueden | claude | abc12 | SKILL-LOAD | | LOAD | linear"
-	ev, ok := parseEventLine(line, 0)
+	ev, ok := Parse(line, 0)
 
 	if !ok {
 		t.Fatal("expected parse to succeed for SKILL-LOAD line")
@@ -118,9 +121,9 @@ func TestParseEventLine_SkillLoad(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_SkillTTLExpire(t *testing.T) {
+func TestParse_SkillTTLExpire(t *testing.T) {
 	line := "2026-04-14T09:28:17Z | bluebear-io/blueden | claude | real- | SKILL-TTL | | EXPIR | linear"
-	ev, ok := parseEventLine(line, 3)
+	ev, ok := Parse(line, 3)
 
 	if !ok {
 		t.Fatal("expected parse to succeed for SKILL-TTL line")
@@ -151,7 +154,7 @@ func TestParseEventLine_SkillTTLExpire(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_TooFewColumns(t *testing.T) {
+func TestParse_TooFewColumns(t *testing.T) {
 	tests := []struct {
 		name string
 		line string
@@ -163,7 +166,7 @@ func TestParseEventLine_TooFewColumns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, ok := parseEventLine(tt.line, 0)
+			_, ok := Parse(tt.line, 0)
 			if ok {
 				t.Errorf("expected parse to fail for %q", tt.line)
 			}
@@ -171,7 +174,7 @@ func TestParseEventLine_TooFewColumns(t *testing.T) {
 	}
 }
 
-func TestParseEventLine_BlockDetection(t *testing.T) {
+func TestParse_BlockDetection(t *testing.T) {
 	tests := []struct {
 		name    string
 		line    string
@@ -199,7 +202,7 @@ func TestParseEventLine_BlockDetection(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ev, ok := parseEventLine(tt.line, 0)
+			ev, ok := Parse(tt.line, 0)
 			if !ok {
 				t.Fatalf("parse failed for %q", tt.line)
 			}
@@ -213,13 +216,13 @@ func TestParseEventLine_BlockDetection(t *testing.T) {
 	}
 }
 
-func TestParseAllEvents(t *testing.T) {
+func TestParseAll(t *testing.T) {
 	lines := []string{
 		"2026-04-13T00:00:00Z | proj | claude | abc12 | Edit | test.go | BLOCK | git",
 		"not enough columns",
 		"2026-04-13T00:00:01Z | proj | claude | abc12 | Write | main.go | ALLOW | linear",
 	}
-	events := parseAllEvents(lines)
+	events := ParseAll(lines)
 
 	if len(events) != 2 {
 		t.Fatalf("got %d events, want 2 (one unparseable line should be skipped)", len(events))
@@ -234,27 +237,27 @@ func TestParseAllEvents(t *testing.T) {
 	}
 }
 
-func TestParseAllEvents_EmptyInput(t *testing.T) {
-	events := parseAllEvents(nil)
+func TestParseAll_EmptyInput(t *testing.T) {
+	events := ParseAll(nil)
 	if len(events) != 0 {
 		t.Errorf("got %d events, want 0 for nil input", len(events))
 	}
 
-	events = parseAllEvents([]string{})
+	events = ParseAll([]string{})
 	if len(events) != 0 {
 		t.Errorf("got %d events, want 0 for empty input", len(events))
 	}
 }
 
-func TestParseAllEvents_AllUnparseable(t *testing.T) {
+func TestParseAll_AllUnparseable(t *testing.T) {
 	lines := []string{"bad", "also bad", "nope"}
-	events := parseAllEvents(lines)
+	events := ParseAll(lines)
 	if len(events) != 0 {
 		t.Errorf("got %d events, want 0 when all lines are unparseable", len(events))
 	}
 }
 
-func TestParseEventLine_ExtractsTime(t *testing.T) {
+func TestParse_ExtractsTime(t *testing.T) {
 	tests := []struct {
 		name     string
 		line     string
@@ -279,13 +282,47 @@ func TestParseEventLine_ExtractsTime(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ev, ok := parseEventLine(tt.line, 0)
+			ev, ok := Parse(tt.line, 0)
 			if !ok {
-				t.Fatal("parseEventLine returned false")
+				t.Fatal("Parse returned false")
 			}
 			if ev.Time != tt.wantTime {
 				t.Errorf("Time = %q, want %q", ev.Time, tt.wantTime)
 			}
 		})
+	}
+}
+
+func TestParseSetsAt(t *testing.T) {
+	line := "2026-12-08T10:15:00Z | BLOCK | proj | abc123 | claude | Edit | go-standards | a.go"
+	ev, ok := Parse(line, 0)
+	if !ok {
+		t.Fatal("Parse returned false")
+	}
+	if want := time.Date(2026, 12, 8, 10, 15, 0, 0, time.UTC); !ev.At.Equal(want) {
+		t.Errorf("At = %v, want %v", ev.At, want)
+	}
+	if ev.Time != "10:15" {
+		t.Errorf("Time = %q, want %q", ev.Time, "10:15")
+	}
+}
+
+func TestParseBadTimestampLeavesAtZero(t *testing.T) {
+	line := "not-a-timestamp-at-all | proj | claude | abc12 | Edit | a.go | BLOCK | git"
+	ev, ok := Parse(line, 0)
+	if !ok {
+		t.Fatal("Parse returned false")
+	}
+	if !ev.At.IsZero() {
+		t.Errorf("At = %v, want zero", ev.At)
+	}
+	if ev.Project != "proj" || ev.Skill != "git" || ev.Action != "BLOCK" {
+		t.Errorf("other fields not parsed: %+v", ev)
+	}
+}
+
+func TestLogPath(t *testing.T) {
+	if got, want := LogPath("/home/u"), "/home/u/.angry-bear/events.log"; got != want {
+		t.Errorf("LogPath = %q, want %q", got, want)
 	}
 }

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useGetEventsQuery, useGetHooksQuery, useGetJudgeRunsQuery } from '@api/apiLogic'
 import { toQueryState } from '@shared/utils/queryState'
+import { AngerController } from './AngerController'
 import { OverviewView } from './OverviewView'
 import { RECENT_EVENT_COUNT } from './consts'
 import { hookStatuses, recentEvents, summarizeRun } from './utils'
@@ -28,5 +29,12 @@ export const OverviewController = () => {
     [runs.data, runs.error]
   )
 
-  return <OverviewView hooks={hooksState} events={eventsState} latestRun={latestRunState} />
+  return (
+    <OverviewView
+      bear={<AngerController />}
+      hooks={hooksState}
+      events={eventsState}
+      latestRun={latestRunState}
+    />
+  )
 }

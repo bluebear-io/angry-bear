@@ -1,4 +1,5 @@
 import { FixtureRouter } from '@test/fixtureRouter'
+import { AngryBearView } from '@components/composite/display/angryBear'
 import { SidebarView } from './SidebarView'
 import type { SidebarItem } from './SidebarView'
 
@@ -21,6 +22,18 @@ export default {
     <FixtureRouter path="/">
       <div className="h-96">
         <SidebarView items={items} />
+      </div>
+    </FixtureRouter>
+  ),
+  WithBear: (
+    <FixtureRouter path="/">
+      <div className="h-96">
+        <SidebarView
+          items={items}
+          brand={
+            <AngryBearView level="grumpy" reaction={null} size="sm" onReactionEnd={() => {}} />
+          }
+        />
       </div>
     </FixtureRouter>
   ),

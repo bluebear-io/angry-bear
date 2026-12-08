@@ -3,7 +3,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@components/base/Card'
 import { PageHeaderView } from '@components/composite/display/PageHeaderView'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { EventsTableView } from '@components/composite/dataTable/EventsTableView'
-import { BearSlot } from './components/BearSlot'
 import { HookHealthView } from './components/HookHealthView'
 import { LatestRunView } from './components/LatestRunView'
 import type { QueryState } from '@shared/utils/queryState'
@@ -11,13 +10,14 @@ import type { AngerEvent } from '@api/apiTypes'
 import type { HookStatus, LatestRunSummary } from './types'
 
 export type OverviewViewProps = {
+  bear: ReactNode
   hooks: QueryState<HookStatus[]>
   events: QueryState<AngerEvent[]>
   // Ready with null means the judge has not run yet.
   latestRun: QueryState<LatestRunSummary | null>
 }
 
-export const OverviewView = ({ hooks, events, latestRun }: OverviewViewProps) => {
+export const OverviewView = ({ bear, hooks, events, latestRun }: OverviewViewProps) => {
   const renderSection = (title: string, body: ReactNode) => (
     <Card>
       <CardHeader>
@@ -69,7 +69,7 @@ export const OverviewView = ({ hooks, events, latestRun }: OverviewViewProps) =>
   return (
     <div className="flex flex-col gap-6">
       <PageHeaderView title="Overview" description="Hook health, recent events and the judge." />
-      <BearSlot />
+      {bear}
       <div className="grid gap-6 lg:grid-cols-2">
         {renderHooks()}
         {renderLatestRun()}

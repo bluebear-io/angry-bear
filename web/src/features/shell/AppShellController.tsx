@@ -3,6 +3,7 @@ import { AppShellView } from '@components/composite/layout/AppShellView'
 import { SidebarView } from '@components/composite/layout/SidebarView'
 import { useGetProjectsQuery, useSelectProjectMutation } from '@api/apiLogic'
 import { errorMessage } from '@shared/utils/queryState'
+import { HeaderBearController } from './HeaderBearController'
 import { ProjectSwitcherView } from './ProjectSwitcherView'
 import { SIDEBAR_ITEMS } from './consts'
 
@@ -38,7 +39,15 @@ export const AppShellController = () => {
   )
 
   return (
-    <AppShellView sidebar={<SidebarView items={SIDEBAR_ITEMS} footer={renderSwitcher()} />}>
+    <AppShellView
+      sidebar={
+        <SidebarView
+          items={SIDEBAR_ITEMS}
+          brand={<HeaderBearController />}
+          footer={renderSwitcher()}
+        />
+      }
+    >
       <Outlet />
     </AppShellView>
   )

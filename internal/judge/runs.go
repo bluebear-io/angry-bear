@@ -57,12 +57,12 @@ type RunEvent struct {
 }
 
 // NewRunID returns a sortable, unique run id.
-func NewRunID(now time.Time) string {
+func NewRunID(now time.Time) (string, error) {
 	b := make([]byte, 3)
 	if _, err := rand.Read(b); err != nil {
-		panic(err)
+		return "", fmt.Errorf("run id: %w", err)
 	}
-	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b)
+	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b), nil
 }
 
 // Recorder appends a run's events to runs/<id>/events.jsonl. A recorder that
@@ -103,8 +103,12 @@ func (r *Recorder) logErr(what string, err error) {
 	r.store.Log(map[string]any{"error": what + ": " + err.Error()})
 }
 
-// Emit appends one event. It is safe for concurrent use.
+// Emit appends one event. It is safe for concurrent use, and a nil recorder
+// drops the event.
 func (r *Recorder) Emit(ev RunEvent) {
+	if r == nil {
+		return
+	}
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC()
 	}
@@ -214,7 +218,8 @@ func ReadRun(dir, id string) (RunMeta, []RunEvent, error) {
 	return meta, events, nil
 }
 
-// PruneRuns removes all but the keep newest runs.
+// PruneRuns removes all but the keep newest runs. Only directories holding a
+// run.json are runs; others are left alone.
 func PruneRuns(dir string, keep int) error {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -222,7 +227,10 @@ func PruneRuns(dir string, keep int) error {
 	}
 	var ids []string
 	for _, e := range ents {
-		if e.IsDir() {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), "run.json")); err == nil {
 			ids = append(ids, e.Name())
 		}
 	}

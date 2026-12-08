@@ -174,7 +174,7 @@ func (a *ClaudeAdapter) JudgeRunner(bin string) judge.Runner {
 }
 
 // ClaudeJudgeRunner runs one judge session with the claude CLI: print mode,
-// JSON output, read-only tools, the prompt on stdin (a long prompt can pass
+// streamed JSON output, read-only tools, the prompt on stdin (a long prompt can pass
 // the command-line limit of Windows).
 type ClaudeJudgeRunner struct {
 	Bin string
@@ -185,7 +185,7 @@ type ClaudeJudgeRunner struct {
 // JudgeArgs are the claude CLI's arguments for one session.
 func JudgeArgs(req judge.SessionRequest) []string {
 	args := []string{
-		"-p", "--output-format", "json", "--model", req.Model,
+		"-p", "--output-format", "stream-json", "--verbose", "--model", req.Model,
 		"--allowedTools", "Read,Grep,Glob",
 		"--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
 	}
@@ -195,7 +195,7 @@ func JudgeArgs(req judge.SessionRequest) []string {
 	return args
 }
 
-// Run runs the session and reads the CLI's JSON envelope.
+// Run runs the session and streams the CLI's events.
 func (r *ClaudeJudgeRunner) Run(ctx context.Context, req judge.SessionRequest) judge.SessionResult {
 	return r.run(ctx, req, nil)
 }
@@ -211,32 +211,22 @@ func (r *ClaudeJudgeRunner) run(ctx context.Context, req judge.SessionRequest, p
 	cmd.Env = append(append(os.Environ(), judge.EnvJudge+"=1"), r.Env...)
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	hideWindow(cmd)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return judge.SessionResult{Err: fmt.Errorf("claude: %w", err)}
+	}
+	if err := cmd.Start(); err != nil {
+		return judge.SessionResult{Err: fmt.Errorf("claude: %w", err)}
+	}
+	res := ParseClaudeStream(stdout, req.OnEvent)
+	if err := cmd.Wait(); err != nil {
 		msg := strings.TrimSpace(errb.String())
-		if msg == "" {
-			msg = strings.TrimSpace(out.String())
+		if msg == "" && res.Err != nil {
+			msg = res.Err.Error()
 		}
 		return judge.SessionResult{Err: fmt.Errorf("claude: %w: %s", err, msg)}
-	}
-	return ParseClaudeEnvelope(out.String())
-}
-
-// ParseClaudeEnvelope reads `claude -p --output-format json` output: its
-// result text and cost. Output that is not the envelope is the text itself.
-func ParseClaudeEnvelope(stdout string) judge.SessionResult {
-	var env struct {
-		Result  *string  `json:"result"`
-		CostUSD *float64 `json:"total_cost_usd"`
-		IsError bool     `json:"is_error"`
-	}
-	if json.Unmarshal([]byte(stdout), &env) != nil || env.Result == nil {
-		return judge.SessionResult{Text: stdout}
-	}
-	res := judge.SessionResult{Text: *env.Result, CostUSD: env.CostUSD}
-	if env.IsError {
-		res.Err = fmt.Errorf("claude reported an error: %s", *env.Result)
 	}
 	return res
 }

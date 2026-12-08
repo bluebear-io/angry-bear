@@ -84,7 +84,14 @@ func TestPruneRunsKeepsNewest(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := 0; i < 52; i++ {
 		at := base.Add(time.Duration(i) * time.Minute)
-		NewRecorder(dir, RunMeta{ID: NewRunID(at), Started: at}, st)
+		id, err := NewRunID(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		NewRecorder(dir, RunMeta{ID: id, Started: at}, st)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "0-stray"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	runs, err := ListRuns(dir)
 	if err != nil || len(runs) != KeepRuns {
@@ -95,5 +102,36 @@ func TestPruneRunsKeepsNewest(t *testing.T) {
 	}
 	if want := base.Add(2 * time.Minute); !runs[len(runs)-1].Started.Equal(want) {
 		t.Errorf("the two oldest are gone: %v", runs[len(runs)-1].Started)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "0-stray")); err != nil {
+		t.Errorf("a directory that is not a run is left alone: %v", err)
+	}
+}
+
+func TestRunJobRecordsSessionEvents(t *testing.T) {
+	j, st := newJob(t, 1)
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		req.OnEvent(SessionEvent{Kind: EventToolUse, Tool: "Read", Path: "a.go"})
+		req.OnEvent(SessionEvent{Kind: EventText, Text: "looks fine"})
+		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	dir := filepath.Join(st.Dir, "runs")
+	runs, err := ListRuns(dir)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("one run is recorded: %v %v", runs, err)
+	}
+	_, evs, err := ReadRun(dir, runs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool *RunEvent
+	for i, e := range evs {
+		if e.Type == EventToolUse && e.Checker == "parent" {
+			tool = &evs[i]
+		}
+	}
+	if tool == nil || tool.Tool != "Read" || tool.Path != "a.go" {
+		t.Errorf("the parent's tool use is recorded under its label: %+v", evs)
 	}
 }

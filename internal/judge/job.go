@@ -19,6 +19,21 @@ type SessionRequest struct {
 	Dir string
 	// ReadDirs are extra directories the session may read (skills, state).
 	ReadDirs []string
+	// OnEvent, when set, is called for each step the session takes while it
+	// runs. A runner that cannot stream never calls it.
+	OnEvent func(SessionEvent)
+}
+
+// SessionEvent is one step of a running session: a tool call or a block of
+// text.
+type SessionEvent struct {
+	// Kind is EventToolUse or EventText.
+	Kind string
+	// Tool and Path are set for a tool call: its name and the file or
+	// directory it targets.
+	Tool, Path string
+	// Text is the model's text.
+	Text string
 }
 
 // SessionResult is a session's answer.
@@ -67,7 +82,7 @@ type sessionOutcome struct {
 	cost    float64
 }
 
-func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt, label string, files int) sessionOutcome {
+func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, prompt, label string, files int) sessionOutcome {
 	started := time.Now()
 	sctx := ctx
 	if j.TimeoutSecs > 0 {
@@ -75,7 +90,10 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt
 		sctx, cancel = context.WithTimeout(ctx, time.Duration(j.TimeoutSecs)*time.Second)
 		defer cancel()
 	}
-	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs})
+	onEvent := func(e SessionEvent) {
+		rec.Emit(RunEvent{Type: e.Kind, Checker: label, Tool: e.Tool, Path: e.Path, Text: e.Text})
+	}
+	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
 	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}
 	if res.Err == nil {
 		out.verdict = ParseVerdict(res.Text)
@@ -118,11 +136,18 @@ func truncate(s string, n int) string {
 func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	defer releaseLock(j.LockFile, j.LockToken)
 	if j.RunID == "" {
-		j.RunID = NewRunID(time.Now())
+		id, err := NewRunID(time.Now())
+		if err != nil {
+			store.Log(map[string]any{"top": j.Top, "error": "run id, the run is not recorded: " + err.Error()})
+		}
+		j.RunID = id
 	}
-	rec := NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
-		ID: j.RunID, Top: j.Top, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
-	}, store)
+	var rec *Recorder
+	if j.RunID != "" {
+		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
+			ID: j.RunID, Top: j.Top, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
+		}, store)
+	}
 	write := func(v Verdict) {
 		rec.Emit(RunEvent{Type: EventVerdict, Verdict: &v})
 		data, err := json.Marshal(v)
@@ -165,7 +190,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 			}
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
 			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name})
-			out := j.session(ctx, r, store, j.Checker, prompt, c.Aspect.Name, len(c.Files))
+			out := j.session(ctx, r, store, rec, j.Checker, prompt, c.Aspect.Name, len(c.Files))
 			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, Cost: out.cost, Seconds: out.seconds})
 			mu.Lock()
 			results[i] = &out
@@ -229,7 +254,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
 	rec.Emit(RunEvent{Type: EventParentStarted})
-	parent := j.session(ctx, r, store, j.ParentModel, prompt, "parent", len(j.Parent.Files))
+	parent := j.session(ctx, r, store, rec, j.ParentModel, prompt, "parent", len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
 	if parent.verdict == nil {

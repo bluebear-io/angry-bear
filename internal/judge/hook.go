@@ -498,8 +498,12 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		}
 	}
 	readDirs := append(append([]string{}, s.SkillDirs...), s.StateDir)
+	runID, err := NewRunID(time.Now())
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the run is not recorded: " + err.Error()})
+	}
 	return &Job{
-		RunID: NewRunID(time.Now()), Branch: branch,
+		RunID: runID, Branch: branch,
 		Top: top, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
 		Parent: ParentInput{
 			Policy: s.SeverityPolicy, Top: top, Principles: principles, ClaudeMd: claudeMd, Files: files,

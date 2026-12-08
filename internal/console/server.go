@@ -42,6 +42,9 @@ type Server struct {
 	mu     sync.RWMutex
 	cur    *workspace.Project
 	topDir string // git top-level of cur.Root; keys judge runs
+
+	hubMu sync.Mutex
+	hub   *hub // started by the first stream
 }
 
 // New loads the project at opts.Root and returns a server for it.

@@ -16,6 +16,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/state"
 	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
@@ -40,6 +41,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/judge/runs", s.getRuns)
 	mux.HandleFunc("GET /api/judge/runs/{id}", s.getRun)
 	mux.HandleFunc("GET /api/anger", s.getAnger)
+	mux.HandleFunc("GET /api/stream", s.stream)
 }
 
 func eventsLogPath(home string) string { return events.LogPath(home) }
@@ -143,6 +145,7 @@ func (s *Server) selectProject(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.setCurrent(p)
 	s.mu.Unlock()
+	s.retargetStream()
 	writeData(w, toProjectDTO(p))
 }
 
@@ -154,17 +157,23 @@ type skillDTO struct {
 	LoadedBy    []string `json:"loaded_by"`
 }
 
-func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
-	p := s.project()
+// skillDTOs lists the project's skills with the agents that loaded each,
+// read fresh from the state directory.
+func skillDTOs(p *workspace.Project) []skillDTO {
+	loaded := state.CollectLoadedSkills(p.StateDir)
 	out := make([]skillDTO, 0, len(p.Skills))
 	for _, sk := range p.Skills {
 		d := skillDTO{Name: sk.Name, Description: sk.Description, Source: sk.Source, Agent: sk.Agent, LoadedBy: []string{}}
-		if st := p.Loaded[sk.Name]; st != nil {
+		if st := loaded[sk.Name]; st != nil {
 			d.LoadedBy = nonNil(st.Agents)
 		}
 		out = append(out, d)
 	}
-	writeData(w, out)
+	return out
+}
+
+func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
+	writeData(w, skillDTOs(s.project()))
 }
 
 type ruleDTO struct {
@@ -343,6 +352,21 @@ func readEvents(path string) ([]events.Event, error) {
 	return events.ParseAll(lines), nil
 }
 
+func (s *Server) eventDTOs(limit int) ([]eventDTO, error) {
+	evs, err := readEvents(s.eventsPath())
+	if err != nil {
+		return nil, err
+	}
+	if len(evs) > limit {
+		evs = evs[len(evs)-limit:]
+	}
+	out := make([]eventDTO, 0, len(evs))
+	for _, e := range evs {
+		out = append(out, toEventDTO(e))
+	}
+	return out, nil
+}
+
 func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) {
 	limit := defaultEventLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
@@ -353,17 +377,10 @@ func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	evs, err := readEvents(s.eventsPath())
+	out, err := s.eventDTOs(limit)
 	if err != nil {
 		serverError(w, "reading events", err)
 		return
-	}
-	if len(evs) > limit {
-		evs = evs[len(evs)-limit:]
-	}
-	out := make([]eventDTO, 0, len(evs))
-	for _, e := range evs {
-		out = append(out, toEventDTO(e))
 	}
 	writeData(w, out)
 }
@@ -418,13 +435,18 @@ func (s *Server) runsDir() string {
 	return filepath.Join(set.StateDir, "runs")
 }
 
-func (s *Server) getRuns(w http.ResponseWriter, r *http.Request) {
+func (s *Server) runMetas() ([]judge.RunMeta, error) {
 	runs, err := judge.ListRuns(s.runsDir())
+	return nonNil(runs), err
+}
+
+func (s *Server) getRuns(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.runMetas()
 	if err != nil {
 		serverError(w, "listing judge runs", err)
 		return
 	}
-	writeData(w, nonNil(runs))
+	writeData(w, runs)
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
@@ -460,19 +482,17 @@ func optTime(t time.Time) *time.Time {
 	return &t
 }
 
-func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
+func (s *Server) computeAnger() (angerDTO, error) {
 	p := s.project()
 	evs, err := readEvents(s.eventsPath())
 	if err != nil {
-		serverError(w, "reading events", err)
-		return
+		return angerDTO{}, fmt.Errorf("reading events: %w", err)
 	}
 	top := s.top()
 	runsDir := s.runsDir()
 	runs, err := judge.ListRuns(runsDir)
 	if err != nil {
-		serverError(w, "listing judge runs", err)
-		return
+		return angerDTO{}, fmt.Errorf("listing judge runs: %w", err)
 	}
 	var verdicts []anger.RunVerdict
 	for _, m := range runs {
@@ -488,10 +508,19 @@ func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a := anger.Compute(evs, verdicts, hookProjectName(p.Root), top, time.Now())
-	writeData(w, angerDTO{
+	return angerDTO{
 		Score: a.Score, Level: string(a.Level), Next: a.Next,
 		LastViolationAt: optTime(a.LastViolationAt), LastPassAt: optTime(a.LastPassAt),
-	})
+	}, nil
+}
+
+func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
+	a, err := s.computeAnger()
+	if err != nil {
+		serverError(w, "computing anger", err)
+		return
+	}
+	writeData(w, a)
 }
 
 // hookProjectName is the project name the hooks write to events.log.

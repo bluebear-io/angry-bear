@@ -94,7 +94,7 @@ type RawSettings = {
 type RawChecker = {
   skill: string
   aspect: { skill: string; name: string; text: string }
-  files: { path: string; skills: string[] }[]
+  files: { path: string; skills: string[] | null }[]
   plans?: string[]
   diff_file?: string
   delta_file?: string
@@ -106,7 +106,7 @@ type RawRunMeta = {
   branch: string
   session: string
   started: string
-  checkers: RawChecker[]
+  checkers: RawChecker[] | null
 }
 
 type RawViolation = {
@@ -145,7 +145,7 @@ type RawRunEvent = {
   seconds?: number
   verdict?: {
     verdict: string
-    violations: RawViolation[]
+    violations: RawViolation[] | null
     message?: string
     seconds?: number
   }

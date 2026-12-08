@@ -3,7 +3,10 @@ type Listener = (event: MessageEvent<string>) => void
 export class FakeEventSource {
   static instances: FakeEventSource[] = []
 
+  static readonly CLOSED = 2
+
   closed = false
+  readyState = 1
   private listeners = new Map<string, Listener[]>()
 
   readonly url: string
@@ -19,6 +22,7 @@ export class FakeEventSource {
 
   close() {
     this.closed = true
+    this.readyState = FakeEventSource.CLOSED
   }
 
   emit(name: string, data: unknown) {

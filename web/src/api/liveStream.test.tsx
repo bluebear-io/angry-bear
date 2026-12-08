@@ -33,6 +33,23 @@ const event = (path: string) => ({
   is_expire: false,
 })
 
+const project = {
+  root: '/repo',
+  name: 'repo',
+  config_path: '/c',
+  repo_config_dir: '/r',
+  state_dir: '/s',
+  paths: [],
+}
+
+const settings = {
+  skill_paths: [],
+  state_ttl_hours: 1,
+  skill_ttl_minutes: 1,
+  default_agent: 'claude',
+  ignore_patterns: [],
+}
+
 const anger = (score: number, level: string) => ({ score, level, next: 5 })
 
 const setup = () => {
@@ -191,5 +208,70 @@ describe('useLiveStream', () => {
     emit('snapshot', { skills: [], events: [], runs: [], anger: anger(0, 'calm') })
 
     await waitFor(() => expect(calls).toBe(2))
+  })
+
+  it('refetches rules, settings and projects after a snapshot', async () => {
+    const calls = { rules: 0, settings: 0, projects: 0 }
+    server.use(
+      http.get('/api/rules', () => {
+        calls.rules += 1
+        return HttpResponse.json({ data: [] })
+      }),
+      http.get('/api/settings', () => {
+        calls.settings += 1
+        return HttpResponse.json({ data: settings })
+      }),
+      http.get('/api/projects', () => {
+        calls.projects += 1
+        return HttpResponse.json({ data: { current: project, projects: [] } })
+      })
+    )
+    const { store, emit } = setup()
+    await act(async () => {
+      store.dispatch(apiLogic.endpoints.getRules.initiate())
+      store.dispatch(apiLogic.endpoints.getSettings.initiate())
+      store.dispatch(apiLogic.endpoints.getProjects.initiate())
+    })
+    await waitFor(() => expect(calls).toEqual({ rules: 1, settings: 1, projects: 1 }))
+
+    emit('snapshot', { skills: [], events: [], runs: [], anger: anger(0, 'calm') })
+
+    await waitFor(() => expect(calls).toEqual({ rules: 2, settings: 2, projects: 2 }))
+  })
+
+  it('logs a stream error and reconnects once the connection is closed', () => {
+    vi.useFakeTimers()
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+    const { view, source } = setup()
+
+    act(() => {
+      source.close()
+      source.emit('error', '')
+    })
+    expect(error).toHaveBeenCalled()
+    expect(FakeEventSource.instances).toHaveLength(1)
+
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(FakeEventSource.instances).toHaveLength(2)
+
+    view.unmount()
+    expect(FakeEventSource.instances[1].closed).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('does not reconnect a stream the browser is retrying itself', () => {
+    vi.useFakeTimers()
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+    const { source } = setup()
+
+    act(() => source.emit('error', ''))
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(FakeEventSource.instances).toHaveLength(1)
+    vi.useRealTimers()
   })
 })

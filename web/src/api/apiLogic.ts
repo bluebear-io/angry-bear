@@ -8,14 +8,14 @@ export const MAX_CACHED_EVENTS = 500
 const withIndexes = (rules: Rule[]): Rule[] => rules.map((rule, index) => ({ ...rule, index }))
 
 export const apiLogic = apiBase.enhanceEndpoints({
-  addTagTypes: ['Projects', 'ProjectData', 'Anger', 'Runs', 'RunDetail'],
+  addTagTypes: ['Projects', 'ProjectData', 'Anger', 'Runs', 'RunDetail', 'ProjectState'],
   endpoints: {
-    getProjects: { providesTags: ['Projects'] },
+    getProjects: { providesTags: ['Projects', 'ProjectState'] },
     selectProject: { invalidatesTags: ['Projects', 'ProjectData'] },
     getSkills: { providesTags: ['ProjectData'] },
-    getRules: { providesTags: ['ProjectData'] },
+    getRules: { providesTags: ['ProjectData', 'ProjectState'] },
     getEvents: { providesTags: ['ProjectData'] },
-    getSettings: { providesTags: ['ProjectData'] },
+    getSettings: { providesTags: ['ProjectData', 'ProjectState'] },
     getJudgeRuns: { providesTags: ['ProjectData', 'Runs'] },
     getJudgeRun: {
       providesTags: (_result, _error, id) => ['ProjectData', { type: 'RunDetail', id }],

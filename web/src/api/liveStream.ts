@@ -72,8 +72,10 @@ const applyMessage = <N extends StreamMessageName>(
           { endpointName: 'getAnger', arg: undefined, value: snapshot.anger },
         ])
       )
-      // A run's events may have been missed while disconnected.
-      dispatch(util.invalidateTags(['RunDetail']))
+      // A run's events may have been missed while disconnected, and another tab
+      // may have switched project: the snapshot does not carry rules, settings
+      // or the project list.
+      dispatch(util.invalidateTags(['RunDetail', 'ProjectState']))
       return
     }
     case 'event': {
@@ -123,17 +125,39 @@ const applyMessage = <N extends StreamMessageName>(
 
 // One EventSource for the whole app. On every (re)connect the server sends a
 // full snapshot first, which replaces the cached state before deltas apply.
+const RECONNECT_DELAY_MS = 3000
+
+// One EventSource for the whole app. On every (re)connect the server sends a
+// full snapshot first, which replaces the cached state before deltas apply.
 export const useLiveStream = (): void => {
   const dispatch = useAppDispatch()
 
   useEffect(() => {
-    const source = new EventSource(STREAM_URL)
-    for (const name of MESSAGE_NAMES) {
-      source.addEventListener(name, (event) => {
-        const parsed = parseMessage(name, (event as MessageEvent<string>).data)
-        if (parsed !== null) applyMessage(dispatch, name, parsed)
+    let source: EventSource | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const connect = () => {
+      const current = new EventSource(STREAM_URL)
+      source = current
+      for (const name of MESSAGE_NAMES) {
+        current.addEventListener(name, (event) => {
+          const parsed = parseMessage(name, (event as MessageEvent<string>).data)
+          if (parsed !== null) applyMessage(dispatch, name, parsed)
+        })
+      }
+      // The browser retries a dropped stream itself; only a closed one needs a new connection.
+      current.addEventListener('error', () => {
+        logger.error('Live stream error')
+        if (current.readyState === EventSource.CLOSED) {
+          timer = setTimeout(connect, RECONNECT_DELAY_MS)
+        }
       })
     }
-    return () => source.close()
+
+    connect()
+    return () => {
+      clearTimeout(timer)
+      source?.close()
+    }
   }, [dispatch])
 }

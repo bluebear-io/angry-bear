@@ -65,6 +65,28 @@ describe('rule mutations', () => {
     expect(rules()).toEqual([rule('go', 0)])
   })
 
+  it('applies an update before the server answers', async () => {
+    const { store, rules } = await setup()
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.put('/api/rules/0', async () => {
+        await gate
+        return HttpResponse.json({ data: [{ ...rule('ts', 0, 'machine') }] })
+      })
+    )
+
+    const pending = store.dispatch(
+      apiLogic.endpoints.updateRule.initiate({ index: 0, rule: newRule, destination: 'machine' })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(rules()).toEqual([{ ...newRule, index: 0, source: 'machine' }])
+
+    release()
+    await pending.unwrap()
+    expect(rules()).toEqual([rule('ts', 0, 'machine')])
+  })
+
   it('rolls back an update when the server fails', async () => {
     const { store, rules } = await setup()
     server.use(

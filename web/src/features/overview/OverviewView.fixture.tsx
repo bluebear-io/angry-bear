@@ -1,4 +1,5 @@
 import { SAMPLE_EVENTS } from '@components/composite/dataTable/sampleEvents'
+import { FixtureRouter } from '@test/fixtureRouter'
 import { OverviewView } from './OverviewView'
 
 const hooks = [
@@ -8,22 +9,24 @@ const hooks = [
 
 export default {
   Ready: (
-    <OverviewView
-      hooks={{ kind: 'ready', data: hooks }}
-      events={{ kind: 'ready', data: SAMPLE_EVENTS }}
-      latestRun={{
-        kind: 'ready',
-        data: {
-          id: 'r1',
-          branch: 'main',
-          started: '2026-12-08T10:00:00Z',
-          checkerCount: 3,
-          verdict: 'pass',
-          violationCount: 0,
-          message: undefined,
-        },
-      }}
-    />
+    <FixtureRouter>
+      <OverviewView
+        hooks={{ kind: 'ready', data: hooks }}
+        events={{ kind: 'ready', data: SAMPLE_EVENTS }}
+        latestRun={{
+          kind: 'ready',
+          data: {
+            id: 'r1',
+            branch: 'main',
+            started: '2026-12-08T10:00:00Z',
+            checkerCount: 3,
+            verdict: 'pass',
+            violationCount: 0,
+            message: undefined,
+          },
+        }}
+      />
+    </FixtureRouter>
   ),
   Empty: (
     <OverviewView

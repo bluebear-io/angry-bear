@@ -1,4 +1,6 @@
+import { Link } from '@tanstack/react-router'
 import { Badge } from '@components/base/Badge'
+import { Button } from '@components/base/Button'
 import { Text } from '@components/base/Text'
 import type { LatestRunSummary } from '../types'
 
@@ -23,5 +25,12 @@ export const LatestRunView = ({ run }: LatestRunViewProps) => (
       Started {run.started} · {run.checkerCount} checkers · {run.violationCount} violations
     </Text>
     {run.message && <Text variant="bodySmall">{run.message}</Text>}
+    <Button asChild variant="link" className="self-start p-0">
+      <Link to="/judge/$runId" params={{ runId: run.id }}>
+        <Text as="span" variant="label" color="primary">
+          {run.verdict === null ? 'Watch the judge' : 'See how the judge decided'}
+        </Text>
+      </Link>
+    </Button>
   </div>
 )

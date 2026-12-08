@@ -1,0 +1,32 @@
+import type { RunEvent } from '@api/apiTypes'
+
+export type Verdict = NonNullable<RunEvent['verdict']>
+export type Violation = NonNullable<Verdict['violations']>[number]
+
+export type FlowStatus = 'waiting' | 'running' | 'done' | 'failed'
+
+export type Bubble = {
+  kind: 'tool' | 'finding' | 'text'
+  text: string
+  severity?: string
+  at: string
+}
+
+export type NodeState = { label: string; detail: string; status: FlowStatus; bubbles: Bubble[] }
+
+export type CheckerState = {
+  name: string
+  skill: string
+  files: number
+  status: FlowStatus
+  bubbles: Bubble[]
+  cost?: number
+  seconds?: number
+}
+
+export type FlowState = {
+  root: NodeState
+  checkers: CheckerState[]
+  parent: NodeState
+  verdict?: Verdict
+}

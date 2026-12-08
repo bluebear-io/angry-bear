@@ -144,7 +144,7 @@ type RawRunEvent = {
   cost?: number
   seconds?: number
   verdict?: {
-    verdict: string
+    verdict: 'pass' | 'fail' | 'error'
     violations: RawViolation[] | null
     message?: string
     seconds?: number

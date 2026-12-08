@@ -1,3 +1,4 @@
+import { FixtureRouter } from '@test/fixtureRouter'
 import { LatestRunView } from './LatestRunView'
 import type { LatestRunSummary } from '../types'
 
@@ -12,9 +13,19 @@ const run: LatestRunSummary = {
 }
 
 export default {
-  Failed: <LatestRunView run={run} />,
-  Passed: (
-    <LatestRunView run={{ ...run, verdict: 'pass', violationCount: 0, message: undefined }} />
+  Failed: (
+    <FixtureRouter>
+      <LatestRunView run={run} />
+    </FixtureRouter>
   ),
-  Running: <LatestRunView run={{ ...run, verdict: null, violationCount: 0, message: undefined }} />,
+  Passed: (
+    <FixtureRouter>
+      <LatestRunView run={{ ...run, verdict: 'pass', violationCount: 0, message: undefined }} />
+    </FixtureRouter>
+  ),
+  Running: (
+    <FixtureRouter>
+      <LatestRunView run={{ ...run, verdict: null, violationCount: 0, message: undefined }} />
+    </FixtureRouter>
+  ),
 }

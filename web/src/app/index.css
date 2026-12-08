@@ -40,6 +40,17 @@
   }
 }
 
+/* A judge flow connector's dashes moving along the line; one period of its 4 4 dash array. */
+@theme {
+  --animate-dash-flow: dash-flow 0.8s linear infinite;
+
+  @keyframes dash-flow {
+    to {
+      stroke-dashoffset: -8;
+    }
+  }
+}
+
 /* ============================================================
    Semantic tokens, exposed as Tailwind utilities (bg-primary,
    text-muted-foreground, border-border, ...). Components use

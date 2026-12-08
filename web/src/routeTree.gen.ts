@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as JudgeIndexRouteImport } from './routes/judge/index'
+import { Route as JudgeRunIdRouteImport } from './routes/judge/$runId'
 import { Route as SkillsIndexRouteImport } from './routes/skills/index'
 import { Route as SkillsNameRouteImport } from './routes/skills/$name'
 
@@ -30,6 +32,16 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JudgeIndexRoute = JudgeIndexRouteImport.update({
+  id: '/judge/',
+  path: '/judge/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JudgeRunIdRoute = JudgeRunIdRouteImport.update({
+  id: '/judge/$runId',
+  path: '/judge/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SkillsIndexRoute = SkillsIndexRouteImport.update({
   id: '/skills/',
   path: '/skills/',
@@ -45,14 +57,18 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
   '/settings': typeof SettingsRoute
+  '/judge/$runId': typeof JudgeRunIdRoute
   '/skills/$name': typeof SkillsNameRoute
+  '/judge/': typeof JudgeIndexRoute
   '/skills/': typeof SkillsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
   '/settings': typeof SettingsRoute
+  '/judge/$runId': typeof JudgeRunIdRoute
   '/skills/$name': typeof SkillsNameRoute
+  '/judge': typeof JudgeIndexRoute
   '/skills': typeof SkillsIndexRoute
 }
 export interface FileRoutesById {
@@ -60,22 +76,48 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
   '/settings': typeof SettingsRoute
+  '/judge/$runId': typeof JudgeRunIdRoute
   '/skills/$name': typeof SkillsNameRoute
+  '/judge/': typeof JudgeIndexRoute
   '/skills/': typeof SkillsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/events' | '/settings' | '/skills/$name' | '/skills/'
+  fullPaths:
+    | '/'
+    | '/events'
+    | '/settings'
+    | '/judge/$runId'
+    | '/skills/$name'
+    | '/judge/'
+    | '/skills/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/events' | '/settings' | '/skills/$name' | '/skills'
-  id: '__root__' | '/' | '/events' | '/settings' | '/skills/$name' | '/skills/'
+  to:
+    | '/'
+    | '/events'
+    | '/settings'
+    | '/judge/$runId'
+    | '/skills/$name'
+    | '/judge'
+    | '/skills'
+  id:
+    | '__root__'
+    | '/'
+    | '/events'
+    | '/settings'
+    | '/judge/$runId'
+    | '/skills/$name'
+    | '/judge/'
+    | '/skills/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   EventsRoute: typeof EventsRoute
   SettingsRoute: typeof SettingsRoute
+  JudgeRunIdRoute: typeof JudgeRunIdRoute
   SkillsNameRoute: typeof SkillsNameRoute
+  JudgeIndexRoute: typeof JudgeIndexRoute
   SkillsIndexRoute: typeof SkillsIndexRoute
 }
 
@@ -102,6 +144,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/judge/': {
+      id: '/judge/'
+      path: '/judge'
+      fullPath: '/judge/'
+      preLoaderRoute: typeof JudgeIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/judge/$runId': {
+      id: '/judge/$runId'
+      path: '/judge/$runId'
+      fullPath: '/judge/$runId'
+      preLoaderRoute: typeof JudgeRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/skills/': {
       id: '/skills/'
       path: '/skills'
@@ -123,7 +179,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   EventsRoute: EventsRoute,
   SettingsRoute: SettingsRoute,
+  JudgeRunIdRoute: JudgeRunIdRoute,
   SkillsNameRoute: SkillsNameRoute,
+  JudgeIndexRoute: JudgeIndexRoute,
   SkillsIndexRoute: SkillsIndexRoute,
 }
 export const routeTree = rootRouteImport

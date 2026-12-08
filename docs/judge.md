@@ -64,7 +64,8 @@ PostToolUse: angry-bear judge hook claude
 - **Skills** are read from `SKILL.md` files in `judge.skill_dirs` (default: the
   repository's `skill_paths` and `~/.claude/skills`).
 - **Plans and specs** (`judge.plan_paths`, off by default) get the skills of
-  the paths they name in backticks, plus `judge.plan_skills`.
+  the paths named in backticks in the lines the push changes (never the rest
+  of the plan), plus `judge.plan_skills`.
 
 ## Checkers and the budget
 

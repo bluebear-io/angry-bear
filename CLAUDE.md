@@ -9,7 +9,8 @@ angry-bear enforces skill-loading requirements for AI coding agents. Before modi
 ```
 internal/
   adapter/     Agent-specific logic (Claude, Cursor). ALL agent knowledge lives here.
-  cli/         Cobra commands (hook, init, status, clean, doctor, version)
+  cli/         Cobra commands (hook, init, status, clean, doctor, version, judge)
+  judge/       Commit judge core (push review, checkers, verdicts) — agent-agnostic
   engine/      Core enforcement (ShouldBlock, config loading, glob matching) — agent-agnostic
   state/       File-based session state with advisory locks and atomic writes
   scanner/     Skill discovery from configured paths

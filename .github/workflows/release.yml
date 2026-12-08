@@ -23,6 +23,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: goreleaser/goreleaser-action@v7
         with:
           # 2.19+ deprecates homebrew_casks.hooks.post.install; its replacement emits

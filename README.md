@@ -28,6 +28,7 @@ git clone https://github.com/bluebear-io/angry-bear.git
 cd angry-bear && make install
 # Binary installed to $GOPATH/bin — ensure it's on your PATH:
 # export PATH="$HOME/go/bin:$PATH"  # add to ~/.zshrc or ~/.bashrc
+# Windows (PowerShell): $env:Path += ";$env:USERPROFILE\go\bin"
 ```
 
 ## Quick Start

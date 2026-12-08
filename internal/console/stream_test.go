@@ -282,3 +282,31 @@ func jsonString(v string) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestSnapshotIgnoresHalfWrittenLine(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	appendTo(t, events.LogPath(home), blockLine+blockLine[:len(blockLine)-4])
+	evs, err := s.eventDTOs(defaultEventLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 {
+		t.Fatalf("got %d events, want 1 (half-written line must not parse)", len(evs))
+	}
+}
+
+func TestCloseWaitsForWatcherLoop(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	h, err := s.streamHub()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.stopped:
+	default:
+		t.Fatal("Close returned before the watcher loop exited")
+	}
+}

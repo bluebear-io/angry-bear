@@ -34,6 +34,7 @@ type hub struct {
 	s       *Server
 	watcher *fsnotify.Watcher
 	done    chan struct{}
+	stopped chan struct{} // closed when loop returns
 
 	mu         sync.Mutex
 	clients    map[*client]struct{}
@@ -63,7 +64,7 @@ func (s *Server) streamHub() (*hub, error) {
 		return nil, fmt.Errorf("starting watcher: %w", err)
 	}
 	h := &hub{
-		s: s, watcher: w, done: make(chan struct{}),
+		s: s, watcher: w, done: make(chan struct{}), stopped: make(chan struct{}),
 		clients: map[*client]struct{}{}, watching: map[string]bool{},
 		offsets: map[string]int64{}, knownRuns: map[string]bool{},
 	}
@@ -85,6 +86,7 @@ func (s *Server) Close() error {
 		return nil
 	}
 	close(h.done)
+	<-h.stopped
 	return h.watcher.Close()
 }
 
@@ -109,6 +111,7 @@ func (s *Server) retargetStream() {
 }
 
 func (h *hub) loop() {
+	defer close(h.stopped)
 	for {
 		select {
 		case <-h.done:

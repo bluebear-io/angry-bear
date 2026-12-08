@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -343,6 +344,8 @@ func readEvents(path string) ([]events.Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A hook may be mid-write: only complete lines count.
+	data = data[:bytes.LastIndexByte(data, '\n')+1]
 	var lines []string
 	for _, l := range strings.Split(string(data), "\n") {
 		if strings.TrimSpace(l) != "" {

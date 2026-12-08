@@ -52,6 +52,7 @@ func NewRootCommand() *cobra.Command {
 	rootCmd.AddCommand(NewEnableCommand())
 	rootCmd.AddCommand(NewDisableCommand())
 	rootCmd.AddCommand(NewJudgeCommand())
+	rootCmd.AddCommand(NewConsoleCommand())
 
 	return rootCmd
 }

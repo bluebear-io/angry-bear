@@ -143,6 +143,8 @@ type RawRunEvent = {
   summary?: string
   cost?: number
   seconds?: number
+  failed?: boolean
+  reason?: string
   verdict?: {
     verdict: 'pass' | 'fail' | 'error'
     violations: RawViolation[] | null
@@ -151,7 +153,21 @@ type RawRunEvent = {
   }
 }
 
-type RawRun = { meta: RawRunMeta; events: RawRunEvent[] }
+// Computed by the console from the judge's own rules: refused means the
+// judge's Decide found a blocking violation.
+type RawRunSummary = {
+  status: 'running' | 'pass' | 'fail' | 'error'
+  refused: boolean
+  blocking: number
+  warnings: number
+  checker_cost: number
+  duration_seconds?: number
+  message?: string
+}
+
+type RawRunListItem = RawRunMeta & { summary: RawRunSummary }
+
+type RawRun = { meta: RawRunMeta; events: RawRunEvent[]; summary: RawRunSummary }
 
 type RawAnger = {
   score: number
@@ -170,15 +186,17 @@ export type AngerEvent = DeepCamelCase<RawEvent>
 export type Settings = DeepCamelCase<RawSettings>
 export type RunMeta = DeepCamelCase<RawRunMeta>
 export type RunEvent = DeepCamelCase<RawRunEvent>
+export type RunSummary = DeepCamelCase<RawRunSummary>
+export type RunListItem = DeepCamelCase<RawRunListItem>
 export type Run = DeepCamelCase<RawRun>
 export type Anger = DeepCamelCase<RawAnger>
 export type HookHealth = Record<string, boolean>
 
 export type StreamMessages = {
-  snapshot: { skills: Skill[]; events: AngerEvent[]; runs: RunMeta[]; anger: Anger }
+  snapshot: { skills: Skill[]; events: AngerEvent[]; runs: RunListItem[]; anger: Anger }
   event: AngerEvent
   skills: Skill[]
-  run: RunMeta
+  run: RunListItem
   run_event: { runId: string; event: RunEvent }
   anger: Anger
 }

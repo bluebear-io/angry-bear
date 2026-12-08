@@ -80,6 +80,8 @@ type sessionOutcome struct {
 	verdict *Verdict
 	seconds int
 	cost    float64
+	// failure is why a session gave no readable verdict.
+	failure string
 }
 
 func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, prompt, label string, files int) sessionOutcome {
@@ -128,7 +130,8 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder
 		if res.Err != nil {
 			msg = res.Err.Error()
 		}
-		fields["error"] = truncate(msg, 500)
+		out.failure = truncate(msg, 500)
+		fields["error"] = out.failure
 	}
 	store.Log(fields)
 	return out
@@ -205,7 +208,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
 			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name})
 			out := j.session(ctx, r, store, rec, j.Checker, prompt, c.Aspect.Name, len(c.Files))
-			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, Cost: out.cost, Seconds: out.seconds})
+			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, Cost: out.cost, Seconds: out.seconds, Failed: out.verdict == nil, Reason: out.failure})
 			mu.Lock()
 			results[i] = &out
 			spent += out.cost

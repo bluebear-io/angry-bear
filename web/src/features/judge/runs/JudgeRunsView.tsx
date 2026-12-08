@@ -2,12 +2,12 @@ import { DataTableView } from '@components/composite/dataTable/DataTableView'
 import { PageHeaderView } from '@components/composite/display/PageHeaderView'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { RUN_COLUMNS } from './runColumns'
-import type { RunMeta } from '@api/apiTypes'
+import type { RunListItem } from '@api/apiTypes'
 import type { QueryState } from '@shared/utils/queryState'
 
 export type JudgeRunsViewProps = {
   // Newest first, as the server lists them and the live stream prepends them.
-  runs: QueryState<RunMeta[]>
+  runs: QueryState<RunListItem[]>
 }
 
 export const JudgeRunsView = ({ runs }: JudgeRunsViewProps) => (

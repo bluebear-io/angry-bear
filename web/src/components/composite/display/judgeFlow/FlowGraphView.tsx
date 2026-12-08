@@ -3,13 +3,16 @@ import { CheckerNodeView } from './CheckerNodeView'
 import { ConnectorView } from './ConnectorView'
 import { FlowNodeView } from './FlowNodeView'
 import { VerdictCardView } from './VerdictCardView'
+import type { RunSummary } from '@api/apiTypes'
 import type { CheckerState, FlowState } from './types'
 
 export type FlowGraphViewProps = {
   state: FlowState
+  // The server's summary decides whether the verdict refuses the push.
+  summary: RunSummary
 }
 
-export const FlowGraphView = ({ state }: FlowGraphViewProps) => {
+export const FlowGraphView = ({ state, summary }: FlowGraphViewProps) => {
   const renderChecker = (checker: CheckerState) => (
     <li key={checker.name} className="flex min-w-0 flex-col items-center">
       <ConnectorView status={checker.status} />
@@ -35,7 +38,7 @@ export const FlowGraphView = ({ state }: FlowGraphViewProps) => {
       {renderCheckers()}
       <FlowNodeView node={state.parent} />
       <ConnectorView status={state.parent.status} />
-      <VerdictCardView verdict={state.verdict} />
+      <VerdictCardView verdict={state.verdict} summary={summary} />
     </div>
   )
 }

@@ -39,6 +39,11 @@ export const CheckerNodeView = ({ checker }: CheckerNodeViewProps) => {
     >
       {renderHeader()}
       {renderStats()}
+      {checker.failure && (
+        <Text variant="bodySmall" color="destructive" className="break-words">
+          {checker.failure}
+        </Text>
+      )}
       <BubbleListView owner={checker.name} bubbles={checker.bubbles} />
     </section>
   )

@@ -1,0 +1,133 @@
+package console
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/bluebear-io/angry-bear/internal/judge"
+)
+
+var summaryStart = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+
+func verdictEvent(v judge.Verdict, after time.Duration) judge.RunEvent {
+	return judge.RunEvent{Type: judge.EventVerdict, At: summaryStart.Add(after), Verdict: &v}
+}
+
+func checkerDone(cost float64) judge.RunEvent {
+	return judge.RunEvent{Type: judge.EventCheckerDone, At: summaryStart.Add(time.Minute), Checker: "c", Cost: cost}
+}
+
+func TestSummarizeRun(t *testing.T) {
+	block := judge.Violation{File: "a.go", Skill: "go", Rule: "r", Why: "w", Evidence: "x := 1", Severity: judge.SeverityBlock}
+	warn := judge.Violation{File: "b.go", Skill: "go", Rule: "r", Why: "w", Severity: judge.SeverityWarn}
+	two := 2 * time.Minute
+	cases := []struct {
+		name   string
+		events []judge.RunEvent
+		want   runSummary
+	}{
+		{
+			name:   "running run has no verdict",
+			events: []judge.RunEvent{checkerDone(0.1)},
+			want:   runSummary{Status: "running", CheckerCost: 0.1},
+		},
+		{
+			name:   "a fail with warnings only does not refuse",
+			events: []judge.RunEvent{checkerDone(0.25), checkerDone(0.5), verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{warn}}, two)},
+			want:   runSummary{Status: "fail", Warnings: 1, CheckerCost: 0.75, DurationSeconds: ptr(120)},
+		},
+		{
+			name:   "a blocking violation refuses",
+			events: []judge.RunEvent{verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{block, warn}}, two)},
+			want:   runSummary{Status: "fail", Refused: true, Blocking: 1, Warnings: 1, DurationSeconds: ptr(120)},
+		},
+		{
+			name:   "an error verdict carries its reason",
+			events: []judge.RunEvent{verdictEvent(judge.Verdict{Verdict: "error", Message: "no readable verdict"}, two)},
+			want:   runSummary{Status: "error", Message: "no readable verdict", DurationSeconds: ptr(120)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := summarizeRun(judge.RunMeta{Started: summaryStart}, tc.events)
+			gj, _ := json.Marshal(got)
+			wj, _ := json.Marshal(tc.want)
+			if string(gj) != string(wj) {
+				t.Errorf("summary = %s, want %s", gj, wj)
+			}
+		})
+	}
+}
+
+func ptr(n int) *int { return &n }
+
+func writeRun(t *testing.T, s *Server, id string, events ...judge.RunEvent) {
+	t.Helper()
+	dir := filepath.Join(s.runsDir(), id)
+	meta, _ := json.Marshal(judge.RunMeta{ID: id, Top: "/t", Started: summaryStart})
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var lines []byte
+	for _, e := range events {
+		b, _ := json.Marshal(e)
+		lines = append(append(lines, b...), '\n')
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), lines, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type summaryBody struct {
+	ID      string `json:"id"`
+	Summary struct {
+		Status  string `json:"status"`
+		Refused bool   `json:"refused"`
+	} `json:"summary"`
+}
+
+func TestRunsCarryTheirSummary(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	refusing := judge.Violation{File: "a.go", Skill: "go", Rule: "r", Why: "w", Severity: judge.SeverityAsk}
+	writeRun(t, s, "r1", verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{refusing}}, time.Minute))
+
+	var list struct{ Data []summaryBody }
+	if err := json.Unmarshal(do(t, s, "GET", "/api/judge/runs", "", nil).Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Data) != 1 || list.Data[0].ID != "r1" || !list.Data[0].Summary.Refused || list.Data[0].Summary.Status != "fail" {
+		t.Errorf("list = %+v", list.Data)
+	}
+
+	var detail struct{ Data summaryBody }
+	if err := json.Unmarshal(do(t, s, "GET", "/api/judge/runs/r1", "", nil).Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if !detail.Data.Summary.Refused {
+		t.Errorf("detail summary = %+v", detail.Data.Summary)
+	}
+}
+
+func TestStreamResendsRunWhenItsVerdictArrives(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	writeRun(t, s, "r1")
+	c := connectStream(t, s)
+	c.expect(t, "snapshot")
+	b, _ := json.Marshal(verdictEvent(judge.Verdict{Verdict: "pass", Violations: []judge.Violation{}}, time.Minute))
+	appendTo(t, filepath.Join(s.runsDir(), "r1", "events.jsonl"), string(b)+"\n")
+	c.expect(t, "run_event")
+	c.expect(t, "anger")
+	var run summaryBody
+	if err := json.Unmarshal(c.expect(t, "run"), &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.ID != "r1" || run.Summary.Status != "pass" || run.Summary.Refused {
+		t.Errorf("run = %+v", run)
+	}
+}

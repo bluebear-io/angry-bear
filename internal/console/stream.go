@@ -327,16 +327,13 @@ func (h *hub) skillsChanged() {
 func (h *hub) runChanged(id string) {
 	dir := filepath.Join(h.s.runsDir(), id)
 	if !h.knownRuns[id] {
-		data, err := os.ReadFile(filepath.Join(dir, "run.json"))
+		// Until run.json is complete the run is not announced; the next write retries.
+		run, err := h.s.readRunDTO(id)
 		if err != nil {
 			return
 		}
-		var meta judge.RunMeta
-		if err := json.Unmarshal(data, &meta); err != nil {
-			return
-		}
 		h.knownRuns[id] = true
-		h.send("run", meta)
+		h.send("run", run)
 	}
 	verdict := false
 	for _, l := range h.newLines(filepath.Join(dir, "events.jsonl")) {
@@ -350,7 +347,18 @@ func (h *hub) runChanged(id string) {
 	}
 	if verdict {
 		h.sendAnger()
+		// The run's summary changes with its verdict; listing views follow it.
+		h.sendRun(id)
 	}
+}
+
+func (h *hub) sendRun(id string) {
+	run, err := h.s.readRunDTO(id)
+	if err != nil {
+		slog.Error("reading judge run", "run", id, "error", err)
+		return
+	}
+	h.send("run", run)
 }
 
 func (h *hub) sendAnger() {
@@ -388,7 +396,7 @@ func (h *hub) snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading events: %w", err)
 	}
-	runs, err := h.s.runMetas()
+	runs, err := h.s.runList()
 	if err != nil {
 		return nil, fmt.Errorf("listing judge runs: %w", err)
 	}

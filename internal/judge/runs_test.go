@@ -168,3 +168,44 @@ func TestRunJobSplitsFindingLinesFromText(t *testing.T) {
 		t.Errorf("remaining lines are one text event: %+v", texts)
 	}
 }
+
+func TestRunJobMarksUnreadableCheckerFailed(t *testing.T) {
+	cases := []struct {
+		name       string
+		text       string
+		wantFailed bool
+	}{
+		{"readable", passJSON, false},
+		{"unreadable", "I could not finish.", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j, st := newJob(t, 1)
+			r := &fakeRunner{answer: func(SessionRequest) SessionResult {
+				return SessionResult{Text: tc.text, CostUSD: cost(0.1)}
+			}}
+			RunJob(context.Background(), j, r, st)
+			dir := filepath.Join(st.Dir, "runs")
+			runs, err := ListRuns(dir)
+			if err != nil || len(runs) != 1 {
+				t.Fatalf("one run is recorded: %v %v", runs, err)
+			}
+			_, evs, err := ReadRun(dir, runs[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var done *RunEvent
+			for i, e := range evs {
+				if e.Type == EventCheckerDone {
+					done = &evs[i]
+				}
+			}
+			if done == nil {
+				t.Fatalf("no checker_done: %+v", evs)
+			}
+			if done.Failed != tc.wantFailed || (tc.wantFailed && done.Reason == "") {
+				t.Errorf("checker_done failed=%v reason=%q, want failed=%v with a reason", done.Failed, done.Reason, tc.wantFailed)
+			}
+		})
+	}
+}

@@ -1,4 +1,4 @@
-import type { RunEvent, RunMeta } from '@api/apiTypes'
+import type { RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
 
 export const ERRORS_CHECKER = 'go-coding-standards: errors'
 export const TESTS_CHECKER = 'go-coding-standards: tests'
@@ -141,16 +141,77 @@ export const SAMPLE_RUN_EVENTS: RunEvent[] = [
 // runs and the views checker has not started.
 export const MID_RUN_EVENT_COUNT = 7
 
+export const RUNNING_SUMMARY: RunSummary = {
+  status: 'running',
+  refused: false,
+  blocking: 0,
+  warnings: 0,
+  checkerCost: 0,
+}
+
+export const REFUSED_SUMMARY: RunSummary = {
+  status: 'fail',
+  refused: true,
+  blocking: 2,
+  warnings: 0,
+  checkerCost: 0.35,
+  durationSeconds: 141,
+}
+
+export const UNREADABLE_REASON = 'no readable verdict'
+
+export const ERROR_MESSAGE =
+  'no readable verdict from the checkers of go-coding-standards: tests after 63 s'
+
+// The tests checker answers without a readable verdict, so the run ends in an
+// error verdict before the parent starts.
 export const ERROR_VERDICT_EVENTS: RunEvent[] = [
-  ...SAMPLE_RUN_EVENTS.slice(0, 13),
+  ...SAMPLE_RUN_EVENTS.slice(0, 13).map((event) =>
+    event.type === 'checker_done' && event.checker === TESTS_CHECKER
+      ? { ...event, failed: true, reason: UNREADABLE_REASON }
+      : event
+  ),
   {
     type: 'verdict',
     at: at(106),
-    verdict: {
-      verdict: 'error',
-      violations: null,
-      message: 'no readable verdict from the checkers of go-coding-standards: tests after 63 s',
-      seconds: 63,
-    },
+    verdict: { verdict: 'error', violations: null, message: ERROR_MESSAGE, seconds: 63 },
   },
 ]
+
+export const ERROR_SUMMARY: RunSummary = {
+  status: 'error',
+  refused: false,
+  blocking: 0,
+  warnings: 0,
+  checkerCost: 0.35,
+  durationSeconds: 106,
+  message: ERROR_MESSAGE,
+}
+
+const WARNING_VERDICT: NonNullable<RunEvent['verdict']> = {
+  verdict: 'fail',
+  violations: [
+    {
+      file: 'internal/judge/job_test.go',
+      line: 12,
+      skill: 'go-coding-standards',
+      rule: 'Tests catch real bugs',
+      why: 'The test asserts a constant.',
+      severity: 'warn',
+    },
+  ],
+  seconds: 140,
+}
+
+// A fail whose only violation warns: the judge lets the push through.
+export const WARNING_ONLY_EVENTS: RunEvent[] = [
+  ...SAMPLE_RUN_EVENTS.slice(0, -1),
+  { type: 'verdict', at: at(141), verdict: WARNING_VERDICT },
+]
+
+export const WARNING_ONLY_SUMMARY: RunSummary = {
+  ...REFUSED_SUMMARY,
+  refused: false,
+  blocking: 0,
+  warnings: 1,
+}

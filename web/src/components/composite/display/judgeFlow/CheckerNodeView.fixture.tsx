@@ -23,7 +23,17 @@ export default {
   Waiting: <CheckerNodeView checker={{ ...checker, status: 'waiting', bubbles: [] }} />,
   Running: <CheckerNodeView checker={checker} />,
   Done: <CheckerNodeView checker={{ ...checker, status: 'done', cost: 0.12, seconds: 41 }} />,
-  Failed: <CheckerNodeView checker={{ ...checker, status: 'failed' }} />,
+  Failed: (
+    <CheckerNodeView
+      checker={{
+        ...checker,
+        status: 'failed',
+        cost: 0.2,
+        seconds: 63,
+        failure: 'no readable verdict',
+      }}
+    />
+  ),
   LongName: (
     <div className="w-72">
       <CheckerNodeView

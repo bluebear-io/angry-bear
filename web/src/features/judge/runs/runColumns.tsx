@@ -1,25 +1,48 @@
 import { Link } from '@tanstack/react-router'
+import { Badge } from '@components/base/Badge'
 import { Button } from '@components/base/Button'
 import { Text } from '@components/base/Text'
 import { TruncationTooltipCell } from '@components/composite/dataTable/TruncationTooltipCell'
-import { RunOutcomeCellController } from './runOutcomeCell/RunOutcomeCellController'
-import { formatStarted } from './utils'
-import type { RunMeta } from '@api/apiTypes'
+import { runOutcome } from '@components/composite/display/judgeFlow'
+import { formatDuration, formatStarted } from './utils'
+import type { RunListItem } from '@api/apiTypes'
 import type { ColumnSpec } from '@components/composite/dataTable/types'
-import type { RunOutcomeStat } from './types'
 
-const outcomeColumn = (
-  id: RunOutcomeStat,
-  header: string,
-  width: ColumnSpec<RunMeta>['width']
-): ColumnSpec<RunMeta> => ({
-  id,
-  header,
-  width,
-  render: (run) => <RunOutcomeCellController runId={run.id} stat={id} />,
-})
+const renderOutcome = (run: RunListItem) => {
+  const outcome = runOutcome(run.summary)
+  switch (outcome) {
+    case 'running':
+      return <Badge variant="default">running</Badge>
+    case 'passed':
+      return <Badge variant="secondary">pass</Badge>
+    case 'warned':
+      return (
+        <Badge variant="outline" className="text-warning">
+          warnings
+        </Badge>
+      )
+    case 'refused':
+      return <Badge variant="destructive">refused</Badge>
+    case 'error':
+      return (
+        <Badge variant="outline" className="text-warning">
+          error
+        </Badge>
+      )
+    default: {
+      const exhaustive: never = outcome
+      return exhaustive
+    }
+  }
+}
 
-export const RUN_COLUMNS: ColumnSpec<RunMeta>[] = [
+const renderValue = (value: string) => (
+  <Text as="span" variant="bodySmall">
+    {value}
+  </Text>
+)
+
+export const RUN_COLUMNS: ColumnSpec<RunListItem>[] = [
   {
     id: 'push',
     header: 'Push',
@@ -43,9 +66,24 @@ export const RUN_COLUMNS: ColumnSpec<RunMeta>[] = [
     width: 'md',
     render: (run) => <TruncationTooltipCell content={run.branch} />,
   },
-  outcomeColumn('verdict', 'Verdict', 'sm'),
-  outcomeColumn('cost', 'Checker cost', 'sm'),
-  outcomeColumn('duration', 'Duration', 'sm'),
+  { id: 'verdict', header: 'Verdict', width: 'sm', render: renderOutcome },
+  {
+    id: 'cost',
+    header: 'Checker cost',
+    width: 'sm',
+    render: (run) => renderValue(`$${run.summary.checkerCost.toFixed(2)}`),
+  },
+  {
+    id: 'duration',
+    header: 'Duration',
+    width: 'sm',
+    render: (run) =>
+      renderValue(
+        run.summary.durationSeconds === undefined
+          ? '—'
+          : formatDuration(run.summary.durationSeconds)
+      ),
+  },
   {
     id: 'started',
     header: 'Started',

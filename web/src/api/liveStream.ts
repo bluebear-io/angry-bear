@@ -30,7 +30,7 @@ const isValid: { [N in StreamMessageName]: (value: unknown) => boolean } = {
     isObject((v as Record<string, unknown>).anger),
   event: (v) => isObject(v) && !Array.isArray(v),
   skills: (v) => Array.isArray(v),
-  run: (v) => hasString(v, 'id'),
+  run: (v) => hasString(v, 'id') && isObject((v as Record<string, unknown>).summary),
   run_event: (v) => hasString(v, 'runId') && isObject((v as Record<string, unknown>).event),
   anger: (v) => isObject(v) && !Array.isArray(v),
 }
@@ -95,9 +95,17 @@ const applyMessage = <N extends StreamMessageName>(
     }
     case 'run': {
       const run = message as StreamMessages['run']
+      // A known run comes again when its verdict lands, with its new summary.
       dispatch(
         util.updateQueryData('getJudgeRuns', undefined, (draft) => {
-          if (!draft.some((existing) => existing.id === run.id)) draft.unshift(run)
+          const index = draft.findIndex((existing) => existing.id === run.id)
+          if (index === -1) draft.unshift(run)
+          else draft[index] = run
+        })
+      )
+      dispatch(
+        util.updateQueryData('getJudgeRun', run.id, (draft) => {
+          draft.summary = run.summary
         })
       )
       return

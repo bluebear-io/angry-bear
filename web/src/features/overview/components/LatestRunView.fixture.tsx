@@ -7,7 +7,7 @@ const run: LatestRunSummary = {
   branch: 'feat/console-v2',
   started: '2026-12-08T10:00:00Z',
   checkerCount: 4,
-  verdict: 'fail',
+  outcome: 'refused',
   violationCount: 2,
   message: 'Two blocking violations.',
 }
@@ -20,12 +20,12 @@ export default {
   ),
   Passed: (
     <FixtureRouter>
-      <LatestRunView run={{ ...run, verdict: 'pass', violationCount: 0, message: undefined }} />
+      <LatestRunView run={{ ...run, outcome: 'passed', violationCount: 0, message: undefined }} />
     </FixtureRouter>
   ),
   Running: (
     <FixtureRouter>
-      <LatestRunView run={{ ...run, verdict: null, violationCount: 0, message: undefined }} />
+      <LatestRunView run={{ ...run, outcome: 'running', violationCount: 0, message: undefined }} />
     </FixtureRouter>
   ),
 }

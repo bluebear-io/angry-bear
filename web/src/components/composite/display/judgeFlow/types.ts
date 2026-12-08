@@ -22,7 +22,12 @@ export type CheckerState = {
   bubbles: Bubble[]
   cost?: number
   seconds?: number
+  // Why the checker gave no readable verdict, when it failed.
+  failure?: string
 }
+
+// What a run's summary means for the push: a fail refuses only with a blocking violation.
+export type RunOutcome = 'running' | 'passed' | 'warned' | 'refused' | 'error'
 
 export type FlowState = {
   root: NodeState

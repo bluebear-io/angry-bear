@@ -2,30 +2,40 @@ import { Badge } from '@components/base/Badge'
 import { Heading } from '@components/base/Heading'
 import { Text } from '@components/base/Text'
 import { cn } from '@shared/utils/cn'
-import { location, severityTone } from './utils'
-import type { Verdict, Violation } from './types'
+import { location, runOutcome, severityTone } from './utils'
+import type { RunSummary } from '@api/apiTypes'
+import type { RunOutcome, Verdict, Violation } from './types'
 
 export type VerdictCardViewProps = {
-  // Undefined until the run writes its verdict.
+  // Undefined until the run writes its verdict event.
   verdict: Verdict | undefined
+  summary: RunSummary
 }
 
-const outcome = (verdict: Verdict): { title: string; className: string } => {
-  switch (verdict.verdict) {
-    case 'pass':
+const outcomeLook = (outcome: RunOutcome): { title: string; className: string } => {
+  switch (outcome) {
+    case 'running':
+      return { title: 'Waiting for the verdict', className: 'border-border border-dashed' }
+    case 'passed':
       return { title: 'Push passed', className: 'border-success' }
-    case 'fail':
+    case 'warned':
+      return { title: 'Passed with warnings', className: 'border-warning' }
+    case 'refused':
       return { title: 'Push refused', className: 'border-destructive' }
     case 'error':
       return { title: 'Judge error', className: 'border-warning' }
     default: {
-      const exhaustive: never = verdict.verdict
+      const exhaustive: never = outcome
       return exhaustive
     }
   }
 }
 
-export const VerdictCardView = ({ verdict }: VerdictCardViewProps) => {
+export const VerdictCardView = ({ verdict, summary }: VerdictCardViewProps) => {
+  const outcome = runOutcome(summary)
+  const look = outcomeLook(outcome)
+  const violations = verdict?.violations ?? []
+
   const renderViolation = (violation: Violation, index: number) => (
     <li key={`${violation.file}-${violation.line}-${index}`} className="flex flex-col gap-1 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -59,16 +69,14 @@ export const VerdictCardView = ({ verdict }: VerdictCardViewProps) => {
     </Text>
   )
 
-  const renderVerdict = (current: Verdict) => (
+  const renderVerdict = () => (
     <>
       <Heading as="h3" variant="h3">
-        {outcome(current).title}
+        {look.title}
       </Heading>
-      {current.message && <Text variant="bodySmall">{current.message}</Text>}
-      {current.violations && current.violations.length > 0 && (
-        <ol className="divide-border flex flex-col divide-y">
-          {current.violations.map(renderViolation)}
-        </ol>
+      {summary.message && <Text variant="bodySmall">{summary.message}</Text>}
+      {violations.length > 0 && (
+        <ol className="divide-border flex flex-col divide-y">{violations.map(renderViolation)}</ol>
       )}
     </>
   )
@@ -78,10 +86,10 @@ export const VerdictCardView = ({ verdict }: VerdictCardViewProps) => {
       aria-label="Verdict"
       className={cn(
         'bg-card flex w-full max-w-3xl flex-col gap-2 rounded-xl border-2 p-4',
-        verdict ? outcome(verdict).className : 'border-border border-dashed'
+        look.className
       )}
     >
-      {verdict ? renderVerdict(verdict) : renderPending()}
+      {outcome === 'running' ? renderPending() : renderVerdict()}
     </section>
   )
 }

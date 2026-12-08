@@ -1,9 +1,45 @@
+import {
+  ERROR_SUMMARY,
+  REFUSED_SUMMARY,
+  RUNNING_SUMMARY,
+  SAMPLE_RUN_META,
+  WARNING_ONLY_SUMMARY,
+} from '@components/composite/display/judgeFlow/sampleRun'
 import { FixtureRouter } from '@test/fixtureRouter'
 import { JudgeRunsView } from './JudgeRunsView'
+import type { RunListItem, RunSummary } from '@api/apiTypes'
 
-// Each row's outcome cells fetch their run from the console, so the fixtures
-// cover the states that render without it.
+const run = (id: string, started: string, summary: RunSummary): RunListItem => ({
+  ...SAMPLE_RUN_META,
+  id,
+  started,
+  summary,
+})
+
+const runs: RunListItem[] = [
+  run('r5', '2026-12-08T10:20:00Z', RUNNING_SUMMARY),
+  run('r4', '2026-12-08T10:15:00Z', REFUSED_SUMMARY),
+  run('r3', '2026-12-08T10:10:00Z', WARNING_ONLY_SUMMARY),
+  run('r2', '2026-12-08T10:05:00Z', {
+    ...REFUSED_SUMMARY,
+    status: 'pass',
+    refused: false,
+    blocking: 0,
+  }),
+  run('r1', '2026-12-08T10:00:00Z', ERROR_SUMMARY),
+  {
+    ...run('r0', '2026-12-08T09:00:00Z', REFUSED_SUMMARY),
+    top: '/Users/dev/work/a-very-long-workspace-name/with-nested-directories/angry-bear-console-v2',
+    branch: 'feat/a-really-long-branch-name-that-does-not-fit-in-its-column',
+  },
+]
+
 export default {
+  Populated: (
+    <FixtureRouter>
+      <JudgeRunsView runs={{ kind: 'ready', data: runs }} />
+    </FixtureRouter>
+  ),
   Empty: (
     <FixtureRouter>
       <JudgeRunsView runs={{ kind: 'ready', data: [] }} />

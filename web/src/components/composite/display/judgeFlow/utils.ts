@@ -1,6 +1,24 @@
 import type { BadgeProps } from '@components/base/Badge'
 import { NEUTRAL_TONE, SEVERITY_TONE } from './consts'
-import type { Bubble, FlowStatus } from './types'
+import type { RunSummary } from '@api/apiTypes'
+import type { Bubble, FlowStatus, RunOutcome } from './types'
+
+export const runOutcome = (summary: RunSummary): RunOutcome => {
+  switch (summary.status) {
+    case 'running':
+      return 'running'
+    case 'pass':
+      return summary.warnings > 0 ? 'warned' : 'passed'
+    case 'fail':
+      return summary.refused ? 'refused' : 'warned'
+    case 'error':
+      return 'error'
+    default: {
+      const exhaustive: never = summary.status
+      return exhaustive
+    }
+  }
+}
 
 // The model picks a finding's severity, so an unknown one is shown in a neutral tone.
 export const severityTone = (severity: string | undefined) =>

@@ -22,12 +22,12 @@ export const JudgeFlowView = ({ run }: JudgeFlowViewProps) => {
     </Button>
   )
 
-  const renderRun = ({ meta, flow }: JudgeFlowData) => (
+  const renderRun = ({ meta, flow, summary }: JudgeFlowData) => (
     <div className="flex flex-col gap-4">
       <Text variant="caption" className="break-all">
         {meta.top} · {meta.branch} · started {new Date(meta.started).toLocaleString()}
       </Text>
-      <FlowGraphView state={flow} />
+      <FlowGraphView state={flow} summary={summary} />
     </div>
   )
 

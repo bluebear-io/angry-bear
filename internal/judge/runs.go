@@ -53,7 +53,10 @@ type RunEvent struct {
 	Summary  string    `json:"summary,omitempty"`
 	Cost     float64   `json:"cost,omitempty"`
 	Seconds  int       `json:"seconds,omitempty"`
-	Verdict  *Verdict  `json:"verdict,omitempty"`
+	// Failed marks a checker_done whose session gave no readable verdict.
+	Failed  bool     `json:"failed,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Verdict *Verdict `json:"verdict,omitempty"`
 }
 
 // NewRunID returns a sortable, unique run id.

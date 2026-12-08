@@ -1,10 +1,11 @@
+import type { RunOutcome } from '@components/composite/display/judgeFlow'
+
 export type LatestRunSummary = {
   id: string
   branch: string
   started: string
   checkerCount: number
-  // Null until the run writes its verdict event.
-  verdict: string | null
+  outcome: RunOutcome
   violationCount: number
   message: string | undefined
 }

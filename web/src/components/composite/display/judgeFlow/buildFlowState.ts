@@ -71,9 +71,10 @@ const applyEvent = (state: FlowState, event: RunEvent): FlowState => {
     case 'checker_done':
       return updateChecker(state, event.checker, (checker) => ({
         ...checker,
-        status: 'done',
+        status: event.failed ? 'failed' : 'done',
         cost: event.cost,
         seconds: event.seconds,
+        failure: event.failed ? event.reason : undefined,
       }))
     case 'parent_started':
       return { ...state, parent: { ...state.parent, status: 'running' } }

@@ -10,13 +10,22 @@ import { makeStore } from '@store/store'
 import { FakeEventSource } from '../test/fakeEventSource'
 import { server } from '../test/server'
 
-const runMeta = (id: string) => ({
+const runningSummary = {
+  status: 'running',
+  refused: false,
+  blocking: 0,
+  warnings: 0,
+  checker_cost: 0,
+}
+
+const runMeta = (id: string, summary: object = runningSummary) => ({
   id,
   top: '/repo',
   branch: 'main',
   session: 's1',
   started: '2026-12-08T10:00:00Z',
   checkers: [],
+  summary,
 })
 
 const event = (path: string) => ({
@@ -88,7 +97,7 @@ describe('useLiveStream', () => {
   it('replaces cached state from a snapshot, then applies deltas', async () => {
     server.use(
       http.get('/api/judge/runs/r1', () =>
-        HttpResponse.json({ data: { meta: runMeta('r1'), events: [] } })
+        HttpResponse.json({ data: { meta: runMeta('r1'), events: [], summary: runningSummary } })
       )
     )
     const { store, emit, state } = setup()
@@ -152,7 +161,7 @@ describe('useLiveStream', () => {
     ).toEqual(['/c.go'])
   })
 
-  it('inserts a run missing from the list and ignores a duplicate', () => {
+  it('inserts a new run once, even when it comes twice', () => {
     const { emit, state } = setup()
     emit('snapshot', {
       skills: [],
@@ -169,6 +178,30 @@ describe('useLiveStream', () => {
         .select()(state())
         .data?.map((r) => r.id)
     ).toEqual(['r2', 'r1'])
+  })
+
+  it('replaces a known run with its new summary in the list and the cached detail', async () => {
+    server.use(
+      http.get('/api/judge/runs/r1', () =>
+        HttpResponse.json({ data: { meta: runMeta('r1'), events: [], summary: runningSummary } })
+      )
+    )
+    const { store, emit, state } = setup()
+    emit('snapshot', { skills: [], events: [], runs: [runMeta('r1')], anger: anger(0, 'calm') })
+    await act(async () => {
+      await store.dispatch(apiLogic.endpoints.getJudgeRun.initiate('r1'))
+    })
+
+    const refused = { ...runningSummary, status: 'fail', refused: true, blocking: 1 }
+    emit('run', runMeta('r1', refused))
+
+    const list = apiLogic.endpoints.getJudgeRuns.select()(state()).data
+    expect(list).toHaveLength(1)
+    expect(list?.[0].summary).toMatchObject({ status: 'fail', refused: true, blocking: 1 })
+    expect(apiLogic.endpoints.getJudgeRun.select('r1')(state()).data?.summary).toMatchObject({
+      status: 'fail',
+      refused: true,
+    })
   })
 
   it('does not create a run detail entry from a run_event', () => {
@@ -196,7 +229,9 @@ describe('useLiveStream', () => {
     server.use(
       http.get('/api/judge/runs/r1', () => {
         calls += 1
-        return HttpResponse.json({ data: { meta: runMeta('r1'), events: [] } })
+        return HttpResponse.json({
+          data: { meta: runMeta('r1'), events: [], summary: runningSummary },
+        })
       })
     )
     const { store, emit } = setup()

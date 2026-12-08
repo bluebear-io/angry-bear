@@ -1,4 +1,5 @@
-import type { AngerEvent, HookHealth, Run, RunMeta } from '@api/apiTypes'
+import { runOutcome } from '@components/composite/display/judgeFlow'
+import type { AngerEvent, HookHealth, RunListItem } from '@api/apiTypes'
 import type { HookStatus, LatestRunSummary } from './types'
 
 export const hookStatuses = (health: HookHealth): HookStatus[] =>
@@ -10,15 +11,12 @@ export const hookStatuses = (health: HookHealth): HookStatus[] =>
 export const recentEvents = (events: AngerEvent[], count: number): AngerEvent[] =>
   events.slice(-count).reverse()
 
-export const summarizeRun = (meta: RunMeta, run: Run): LatestRunSummary => {
-  const verdictEvent = run.events.find((event) => event.type === 'verdict')
-  return {
-    id: meta.id,
-    branch: meta.branch,
-    started: meta.started,
-    checkerCount: meta.checkers?.length ?? 0,
-    verdict: verdictEvent?.verdict?.verdict ?? null,
-    violationCount: verdictEvent?.verdict?.violations?.length ?? 0,
-    message: verdictEvent?.verdict?.message,
-  }
-}
+export const summarizeRun = (run: RunListItem): LatestRunSummary => ({
+  id: run.id,
+  branch: run.branch,
+  started: run.started,
+  checkerCount: run.checkers?.length ?? 0,
+  outcome: runOutcome(run.summary),
+  violationCount: run.summary.blocking + run.summary.warnings,
+  message: run.summary.message,
+})

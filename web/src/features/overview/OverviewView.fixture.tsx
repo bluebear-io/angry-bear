@@ -20,7 +20,7 @@ export default {
             branch: 'main',
             started: '2026-12-08T10:00:00Z',
             checkerCount: 3,
-            verdict: 'pass',
+            outcome: 'passed',
             violationCount: 0,
             message: undefined,
           },

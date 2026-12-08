@@ -438,13 +438,27 @@ func (s *Server) runsDir() string {
 	return filepath.Join(set.StateDir, "runs")
 }
 
-func (s *Server) runMetas() ([]judge.RunMeta, error) {
-	runs, err := judge.ListRuns(s.runsDir())
-	return nonNil(runs), err
+// runList is every recorded run with its summary, newest first. A run whose
+// events cannot be read is left out, as the anger score leaves it out.
+func (s *Server) runList() ([]runDTO, error) {
+	metas, err := judge.ListRuns(s.runsDir())
+	if err != nil {
+		return nil, err
+	}
+	runs := []runDTO{}
+	for _, m := range metas {
+		run, err := s.readRunDTO(m.ID)
+		if err != nil {
+			slog.Warn("skipping unreadable judge run", "run", m.ID, "error", err)
+			continue
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
 }
 
 func (s *Server) getRuns(w http.ResponseWriter, r *http.Request) {
-	runs, err := s.runMetas()
+	runs, err := s.runList()
 	if err != nil {
 		serverError(w, "listing judge runs", err)
 		return
@@ -467,7 +481,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "reading judge run", err)
 		return
 	}
-	writeData(w, map[string]any{"meta": meta, "events": nonNil(evs)})
+	writeData(w, map[string]any{"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs)})
 }
 
 type angerDTO struct {

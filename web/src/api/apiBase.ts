@@ -12,7 +12,7 @@ import type {
   Projects,
   Rule,
   Run,
-  RunMeta,
+  RunListItem,
   Settings,
   Skill,
   UpdateRuleArg,
@@ -78,9 +78,9 @@ export const apiBase = createApi({
       extraOptions: { rawKeys: ['data'] },
       transformResponse: (response: ApiResponse<HookHealth>) => response.data,
     }),
-    getJudgeRuns: build.query<RunMeta[], void>({
+    getJudgeRuns: build.query<RunListItem[], void>({
       query: () => '/judge/runs',
-      transformResponse: (response: ApiResponse<RunMeta[]>) => response.data,
+      transformResponse: (response: ApiResponse<RunListItem[]>) => response.data,
     }),
     getJudgeRun: build.query<Run, string>({
       query: (id) => `/judge/runs/${encodeURIComponent(id)}`,

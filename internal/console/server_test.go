@@ -1,0 +1,202 @@
+package console
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/bluebear-io/angry-bear/internal/engine"
+)
+
+const (
+	testToken  = "tok"
+	testOrigin = "http://127.0.0.1:4321"
+)
+
+func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string, string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := t.TempDir()
+	s, err := New(Options{Home: home, Root: root, Token: testToken, Origin: testOrigin, Dist: dist})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, home, root
+}
+
+func do(t *testing.T, s *Server, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+var authed = map[string]string{"X-Angry-Bear-Token": testToken, "Origin": testOrigin}
+
+const ruleJSON = `{"rule":{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}}`
+
+func TestMutationNeedsToken(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	rec := do(t, s, "POST", "/api/rules", ruleJSON, map[string]string{"Origin": testOrigin})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestMutationRejectsForeignOrigin(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	rec := do(t, s, "POST", "/api/rules", ruleJSON,
+		map[string]string{"X-Angry-Bear-Token": testToken, "Origin": "https://evil.example"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestRulesRoundTrip(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	rec := do(t, s, "POST", "/api/rules", ruleJSON, authed)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body)
+	}
+	rec = do(t, s, "GET", "/api/rules", "", nil)
+	var got struct {
+		Data []struct {
+			Index int    `json:"index"`
+			Skill string `json:"skill"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Data) != 1 || got.Data[0].Skill != "go-standards" {
+		t.Fatalf("rules = %+v", got.Data)
+	}
+	p := s.project()
+	data, err := os.ReadFile(p.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg engine.Config
+	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Tools) != 1 {
+		t.Fatalf("config on disk = %s (%v)", data, err)
+	}
+
+	rec = do(t, s, "PUT", "/api/rules/0", `{"rule":{"tool":"Write","path":"**","skill":"x","agent":"*"}}`, authed)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body)
+	}
+	if got := s.project().Config.Tools[0].Tool; got != "Write" {
+		t.Fatalf("tool after PUT = %q", got)
+	}
+	if rec = do(t, s, "DELETE", "/api/rules/5", "", authed); rec.Code != http.StatusNotFound {
+		t.Fatalf("DELETE out of range = %d, want 404", rec.Code)
+	}
+	if rec = do(t, s, "DELETE", "/api/rules/0", "", authed); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status = %d: %s", rec.Code, rec.Body)
+	}
+	if n := len(s.project().Config.Tools); n != 0 {
+		t.Fatalf("rules after DELETE = %d", n)
+	}
+}
+
+func TestRunsEmptyWhenJudgeNeverRan(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	rec := do(t, s, "GET", "/api/judge/runs", "", nil)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"data":[]}` {
+		t.Fatalf("got %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestRunRejectsPathTraversal(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	rec := do(t, s, "GET", "/api/judge/runs/..%2F..", "", nil)
+	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestEventsReadAndClear(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	dir := filepath.Join(home, ".angry-bear")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := "2026-01-02T03:04:05Z | proj | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
+	if err := os.WriteFile(filepath.Join(dir, "events.log"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, s, "GET", "/api/events?limit=10", "", nil)
+	if !strings.Contains(rec.Body.String(), `"skill":"go-standards"`) {
+		t.Fatalf("events body = %s", rec.Body)
+	}
+	if rec = do(t, s, "DELETE", "/api/events", "", authed); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status = %d", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "events.log")); !os.IsNotExist(err) {
+		t.Fatalf("events.log still there: %v", err)
+	}
+	rec = do(t, s, "GET", "/api/events", "", nil)
+	if strings.TrimSpace(rec.Body.String()) != `{"data":[]}` {
+		t.Fatalf("after clear = %s", rec.Body)
+	}
+}
+
+func TestClientRouteServesIndex(t *testing.T) {
+	dist := fstest.MapFS{
+		"index.html":    {Data: []byte("<html>console</html>")},
+		"assets/app.js": {Data: []byte("js")},
+	}
+	s, _, _ := newTestServer(t, dist)
+	rec := do(t, s, "GET", "/judge/abc", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "console") {
+		t.Fatalf("got %d %q", rec.Code, rec.Body)
+	}
+	if rec = do(t, s, "GET", "/assets/app.js", "", nil); rec.Body.String() != "js" {
+		t.Fatalf("asset body = %q", rec.Body)
+	}
+	if rec = do(t, s, "GET", "/assets/missing.js", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing asset = %d", rec.Code)
+	}
+	if rec = do(t, s, "GET", "/api/nope", "", nil); rec.Code != http.StatusNotFound ||
+		!strings.Contains(rec.Body.String(), `"error"`) {
+		t.Fatalf("unknown api = %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestMissingBuildIs404(t *testing.T) {
+	s, _, _ := newTestServer(t, fstest.MapFS{".gitkeep": {}})
+	rec := do(t, s, "GET", "/", "", nil)
+	body, _ := io.ReadAll(rec.Body)
+	if rec.Code != http.StatusNotFound || !strings.Contains(string(body), "web build") {
+		t.Fatalf("got %d %q", rec.Code, body)
+	}
+}
+
+func TestAngerCountsRecentBlocksOfThisProject(t *testing.T) {
+	s, home, root := newTestServer(t, nil)
+	dir := filepath.Join(home, ".angry-bear")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	line := at + " | " + filepath.Base(root) + " | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
+	if err := os.WriteFile(filepath.Join(dir, "events.log"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, s, "GET", "/api/anger", "", nil)
+	if !strings.Contains(rec.Body.String(), `"score":1`) {
+		t.Fatalf("anger = %s", rec.Body)
+	}
+}

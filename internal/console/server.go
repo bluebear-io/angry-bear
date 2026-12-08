@@ -1,0 +1,101 @@
+// Package console serves the angry-bear web console: a JSON API over the
+// workspace, event log and judge runs, plus the embedded web build.
+package console
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"sync"
+
+	"github.com/bluebear-io/angry-bear/internal/workspace"
+)
+
+// Options configures a Server.
+type Options struct {
+	Home string // user home; holds ~/.angry-bear/events.log
+	Root string // project root the console opens on
+	// Token must accompany every mutating request in X-Angry-Bear-Token.
+	Token string
+	// Origin is the server's own origin, e.g. "http://127.0.0.1:4321"; every
+	// mutating request must carry it in its Origin header.
+	Origin string
+	// Dist is the web build. Without an index.html, pages answer 404.
+	Dist fs.FS
+	// DevProxy, when set, forwards non-API requests to this URL (a dev server)
+	// instead of serving Dist.
+	DevProxy string
+	// HookHealth reports which agents have their hooks installed.
+	HookHealth func() map[string]bool
+}
+
+// Server is the console's HTTP handler and the project it is showing.
+type Server struct {
+	opts  Options
+	proxy *httputil.ReverseProxy
+
+	mu  sync.RWMutex
+	cur *workspace.Project
+}
+
+// New loads the project at opts.Root and returns a server for it.
+func New(opts Options) (*Server, error) {
+	if opts.Token == "" || opts.Origin == "" {
+		return nil, errors.New("console: Token and Origin are required")
+	}
+	if opts.Home == "" || opts.Root == "" {
+		return nil, errors.New("console: Home and Root are required")
+	}
+	p, err := workspace.Load(opts.Root)
+	if err != nil {
+		return nil, fmt.Errorf("loading project: %w", err)
+	}
+	s := &Server{opts: opts, cur: p}
+	if opts.DevProxy != "" {
+		target, err := url.Parse(opts.DevProxy)
+		if err != nil || target.Host == "" {
+			return nil, fmt.Errorf("console: invalid DevProxy %q", opts.DevProxy)
+		}
+		s.proxy = httputil.NewSingleHostReverseProxy(target)
+	}
+	return s, nil
+}
+
+func (s *Server) project() *workspace.Project {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cur
+}
+
+// reload re-reads the current project from disk.
+func (s *Server) reload() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := workspace.Load(s.cur.Root)
+	if err != nil {
+		return err
+	}
+	s.cur = p
+	return nil
+}
+
+// Handler returns the server's routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	s.routes(mux)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "no such endpoint")
+	})
+	mux.Handle("/", s.static())
+	return s.guard(mux)
+}
+
+func (s *Server) eventsPath() string {
+	return eventsLogPath(s.opts.Home)
+}
+
+func isNotExist(err error) bool { return errors.Is(err, os.ErrNotExist) }

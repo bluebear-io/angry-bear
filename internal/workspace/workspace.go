@@ -143,6 +143,9 @@ func SaveSettings(p *Project, g *engine.GlobalConfig, level string) error {
 }
 
 func writeJSON(path string, v any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

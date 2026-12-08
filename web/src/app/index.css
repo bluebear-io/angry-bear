@@ -1,0 +1,210 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Radix state attributes exposed as variants, as shadcn's tailwind.css defines them. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+/* ============================================================
+   Semantic tokens, exposed as Tailwind utilities (bg-primary,
+   text-muted-foreground, border-border, ...). Components use
+   these, never the raw primitives below.
+   ============================================================ */
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Inter Variable', sans-serif;
+  --color-page-canvas: var(--page-canvas);
+  --color-row-selected: var(--row-selected);
+  --color-skeleton: var(--skeleton);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-severity-critical: var(--severity-critical);
+  --color-severity-high: var(--severity-high);
+  --color-severity-medium: var(--severity-medium);
+  --color-severity-low: var(--severity-low);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-bear-blue-100: var(--bear-blue-100);
+  --color-bear-blue-200: var(--bear-blue-200);
+  --color-bear-blue-300: var(--bear-blue-300);
+  --color-bear-blue-400: var(--bear-blue-400);
+  --color-bear-blue-500: var(--bear-blue-500);
+  --color-bear-blue-600: var(--bear-blue-600);
+  --color-bear-blue-700: var(--bear-blue-700);
+  --color-bear-blue-800: var(--bear-blue-800);
+  --color-bear-blue-900: var(--bear-blue-900);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ============================================================
+   Primitive tokens. Plain CSS variables, so Tailwind does not
+   turn them into utilities.
+   ============================================================ */
+:root {
+  --brand-400: oklch(0.707 0.165 254.624);
+
+  --neutral-50: oklch(0.985 0 0);
+  --neutral-950: oklch(0.145 0 0);
+
+  --red-500: oklch(0.704 0.191 22.216);
+  --orange-500: oklch(0.705 0.213 47.604);
+  --amber-500: oklch(0.769 0.188 70.08);
+  --green-500: oklch(0.723 0.219 149.579);
+  --yellow-500: oklch(0.795 0.184 86.047);
+
+  --warm-0: oklch(0.999 0.007 106.5); /* #FFFFFA */
+  --warm-400: oklch(0.756 0.014 97.5); /* #B2B0A6 */
+  --warm-600: oklch(0.413 0.007 84.6); /* #4D4B47 */
+  --warm-700: oklch(0.353 0.006 78.3); /* #3D3B38 */
+  --warm-750: oklch(0.345 0.005 91.5); /* #3A3936 */
+  --warm-800: oklch(0.317 0.005 91.6); /* #33322F */
+  --warm-850: oklch(0.289 0.004 84.6); /* #2C2B29 */
+  --warm-900: oklch(0.268 0.004 106.6); /* #262624 */
+  --warm-925: oklch(0.217 0.004 106.7); /* #1A1A18 */
+  --focus-blue: oklch(0.758 0.069 252.1); /* #91B4DC */
+
+  /* The blue bear's fur, from light highlight to deep shadow. */
+  --bear-blue-100: oklch(0.95 0.03 250);
+  --bear-blue-200: oklch(0.89 0.06 250);
+  --bear-blue-300: oklch(0.81 0.1 252);
+  --bear-blue-400: oklch(0.72 0.14 254);
+  --bear-blue-500: oklch(0.62 0.18 257);
+  --bear-blue-600: oklch(0.53 0.17 259);
+  --bear-blue-700: oklch(0.45 0.15 261);
+  --bear-blue-800: oklch(0.37 0.12 262);
+  --bear-blue-900: oklch(0.29 0.09 263);
+
+  --radius: 0.625rem;
+}
+
+/* Semantic mapping. The console is dark only; <html> carries the .dark class. */
+:root,
+.dark {
+  --background: var(--warm-900);
+  --foreground: var(--warm-0);
+  --card: var(--warm-900);
+  --card-foreground: var(--warm-0);
+  --popover: var(--warm-900);
+  --popover-foreground: var(--warm-0);
+  --primary: var(--neutral-50);
+  --primary-foreground: var(--neutral-950);
+  --secondary: var(--warm-800);
+  --secondary-foreground: var(--warm-0);
+  --muted: var(--warm-800);
+  --muted-foreground: var(--warm-400);
+  --accent: var(--warm-800);
+  --accent-foreground: var(--warm-0);
+  --page-canvas: var(--warm-925);
+  --row-selected: var(--warm-750);
+  --skeleton: var(--warm-800);
+  --destructive: var(--red-500);
+  --severity-critical: var(--red-500);
+  --severity-high: var(--orange-500);
+  --severity-medium: var(--amber-500);
+  --severity-low: var(--brand-400);
+  --success: var(--green-500);
+  --warning: var(--yellow-500);
+  --border: var(--warm-700);
+  --border-strong: var(--warm-600);
+  --input: var(--warm-700);
+  --ring: var(--focus-blue);
+  --hover: var(--warm-800);
+  --pressed: var(--warm-800);
+  --table-row-hover-solid: var(--warm-850);
+  --secondary-action-hover: var(--warm-800);
+  --input-hover: var(--warm-600);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+  /* Enabled buttons get a pointer cursor; disabled buttons keep the default. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Drop-down lists always show their scrollbar when content overflows, so every item
+   stays discoverable. */
+.scrollbar-visible {
+  scrollbar-width: auto;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.scrollbar-visible::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scrollbar-visible::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-visible::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius);
+}

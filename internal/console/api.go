@@ -141,7 +141,7 @@ func (s *Server) selectProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	s.cur = p
+	s.setCurrent(p)
 	s.mu.Unlock()
 	writeData(w, toProjectDTO(p))
 }
@@ -194,24 +194,33 @@ func (s *Server) getRules(w http.ResponseWriter, r *http.Request) {
 }
 
 type ruleBody struct {
-	Rule engine.Rule `json:"rule"`
+	Rule        engine.Rule `json:"rule"`
+	Destination string      `json:"destination"`
 }
 
-func decodeRule(w http.ResponseWriter, r *http.Request) (engine.Rule, bool) {
+func validDestination(w http.ResponseWriter, d string) bool {
+	if d != workspace.DestRepo && d != workspace.DestMachine {
+		writeError(w, http.StatusBadRequest, `destination must be "repo" or "machine"`)
+		return false
+	}
+	return true
+}
+
+func decodeRule(w http.ResponseWriter, r *http.Request) (ruleBody, bool) {
 	var body ruleBody
-	if !decode(w, r, &body) {
-		return engine.Rule{}, false
+	if !decode(w, r, &body) || !validDestination(w, body.Destination) {
+		return ruleBody{}, false
 	}
 	if body.Rule.Tool == "" || body.Rule.Skill == "" {
 		writeError(w, http.StatusBadRequest, "rule needs a tool and a skill")
-		return engine.Rule{}, false
+		return ruleBody{}, false
 	}
-	return body.Rule, true
+	return body, true
 }
 
 // editRules applies edit to a copy of the rules, saves them and reloads. edit
 // returns a status and message to reject the change.
-func (s *Server) editRules(w http.ResponseWriter, edit func(tools []engine.Rule) ([]engine.Rule, int, string)) {
+func (s *Server) editRules(w http.ResponseWriter, destination string, edit func(tools []engine.Rule) ([]engine.Rule, int, string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg := engine.Config{Version: 1, Tools: append([]engine.Rule(nil), s.cur.Config.Tools...)}
@@ -221,7 +230,7 @@ func (s *Server) editRules(w http.ResponseWriter, edit func(tools []engine.Rule)
 		return
 	}
 	cfg.Tools = tools
-	if err := workspace.SaveRules(s.cur, cfg); err != nil {
+	if err := workspace.SaveRulesTo(s.cur, cfg, destination); err != nil {
 		serverError(w, "saving rules", err)
 		return
 	}
@@ -230,17 +239,17 @@ func (s *Server) editRules(w http.ResponseWriter, edit func(tools []engine.Rule)
 		serverError(w, "reloading project", err)
 		return
 	}
-	s.cur = p
+	s.setCurrent(p)
 	writeData(w, ruleDTOs(p))
 }
 
 func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
-	rule, ok := decodeRule(w, r)
+	body, ok := decodeRule(w, r)
 	if !ok {
 		return
 	}
-	s.editRules(w, func(tools []engine.Rule) ([]engine.Rule, int, string) {
-		return append(tools, rule), 0, ""
+	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+		return append(tools, body.Rule), 0, ""
 	})
 }
 
@@ -258,15 +267,15 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rule, ok := decodeRule(w, r)
+	body, ok := decodeRule(w, r)
 	if !ok {
 		return
 	}
-	s.editRules(w, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
 		if i >= len(tools) {
 			return nil, http.StatusNotFound, "no such rule"
 		}
-		tools[i] = rule
+		tools[i] = body.Rule
 		return tools, 0, ""
 	})
 }
@@ -276,7 +285,13 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.editRules(w, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+	var body struct {
+		Destination string `json:"destination"`
+	}
+	if !decode(w, r, &body) || !validDestination(w, body.Destination) {
+		return
+	}
+	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
 		if i >= len(tools) {
 			return nil, http.StatusNotFound, "no such rule"
 		}
@@ -377,29 +392,29 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `level must be "global" or "project"`)
 		return
 	}
-	if err := workspace.SaveSettings(s.project(), &body.Settings, body.Level); err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := workspace.SaveSettings(s.cur, &body.Settings, body.Level); err != nil {
 		serverError(w, "saving settings", err)
 		return
 	}
-	if err := s.reload(); err != nil {
+	p, err := workspace.Load(s.cur.Root)
+	if err != nil {
 		serverError(w, "reloading project", err)
 		return
 	}
-	writeData(w, s.project().Global)
+	s.setCurrent(p)
+	writeData(w, p.Global)
 }
 
 func (s *Server) getHooks(w http.ResponseWriter, r *http.Request) {
-	health := map[string]bool{}
-	if s.opts.HookHealth != nil {
-		health = s.opts.HookHealth()
-	}
-	writeData(w, health)
+	writeData(w, s.opts.HookHealth())
 }
 
 // runsDir is where the current project's judge records its runs.
 func (s *Server) runsDir() string {
 	p := s.project()
-	set := judge.Resolve(p.Global.Judge, s.opts.Home, topOf(p.Root), p.Global.SkillPaths)
+	set := judge.Resolve(p.Global.Judge, s.opts.Home, s.top(), p.Global.SkillPaths)
 	return filepath.Join(set.StateDir, "runs")
 }
 
@@ -452,7 +467,7 @@ func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "reading events", err)
 		return
 	}
-	top := topOf(p.Root)
+	top := s.top()
 	runsDir := s.runsDir()
 	runs, err := judge.ListRuns(runsDir)
 	if err != nil {

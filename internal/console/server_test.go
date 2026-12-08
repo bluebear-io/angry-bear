@@ -25,7 +25,8 @@ func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string, string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := t.TempDir()
-	s, err := New(Options{Home: home, Root: root, Token: testToken, Origin: testOrigin, Dist: dist})
+	s, err := New(Options{Home: home, Root: root, Token: testToken, Origin: testOrigin, Dist: dist,
+		HookHealth: func() map[string]bool { return map[string]bool{"claude": true} }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func do(t *testing.T, s *Server, method, path, body string, headers map[string]s
 
 var authed = map[string]string{"X-Angry-Bear-Token": testToken, "Origin": testOrigin}
 
-const ruleJSON = `{"rule":{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}}`
+const ruleJSON = `{"destination":"machine","rule":{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}}`
 
 func TestMutationNeedsToken(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
@@ -94,17 +95,17 @@ func TestRulesRoundTrip(t *testing.T) {
 		t.Fatalf("config on disk = %s (%v)", data, err)
 	}
 
-	rec = do(t, s, "PUT", "/api/rules/0", `{"rule":{"tool":"Write","path":"**","skill":"x","agent":"*"}}`, authed)
+	rec = do(t, s, "PUT", "/api/rules/0", `{"destination":"machine","rule":{"tool":"Write","path":"**","skill":"x","agent":"*"}}`, authed)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body)
 	}
 	if got := s.project().Config.Tools[0].Tool; got != "Write" {
 		t.Fatalf("tool after PUT = %q", got)
 	}
-	if rec = do(t, s, "DELETE", "/api/rules/5", "", authed); rec.Code != http.StatusNotFound {
+	if rec = do(t, s, "DELETE", "/api/rules/5", `{"destination":"machine"}`, authed); rec.Code != http.StatusNotFound {
 		t.Fatalf("DELETE out of range = %d, want 404", rec.Code)
 	}
-	if rec = do(t, s, "DELETE", "/api/rules/0", "", authed); rec.Code != http.StatusOK {
+	if rec = do(t, s, "DELETE", "/api/rules/0", `{"destination":"machine"}`, authed); rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d: %s", rec.Code, rec.Body)
 	}
 	if n := len(s.project().Config.Tools); n != 0 {
@@ -123,8 +124,8 @@ func TestRunsEmptyWhenJudgeNeverRan(t *testing.T) {
 func TestRunRejectsPathTraversal(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
 	rec := do(t, s, "GET", "/api/judge/runs/..%2F..", "", nil)
-	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
 	}
 }
 
@@ -214,5 +215,39 @@ func TestRejectsForeignHost(t *testing.T) {
 				t.Errorf("GET %s Host %s = %d, want %d", path, host, rec.Code, code)
 			}
 		}
+	}
+}
+
+func TestRuleEditsNeedDestinationAndWriteIt(t *testing.T) {
+	_, _, root := newTestServer(t, nil)
+	repoFile := filepath.Join(root, ".angry-bear", "skill_enforcement.json")
+	if err := os.MkdirAll(filepath.Dir(repoFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoRules := `{"version":1,"tools":[{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}]}`
+	if err := os.WriteFile(repoFile, []byte(repoRules), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := New(Options{Home: t.TempDir(), Root: root, Token: testToken, Origin: testOrigin,
+		HookHealth: func() map[string]bool { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, s2, "DELETE", "/api/rules/0", "", authed); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no body = %d, want 400", rec.Code)
+	}
+	if rec := do(t, s2, "DELETE", "/api/rules/0", `{"destination":"nowhere"}`, authed); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad destination = %d, want 400", rec.Code)
+	}
+	if rec := do(t, s2, "DELETE", "/api/rules/0", `{"destination":"repo"}`, authed); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE = %d: %s", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(repoFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg engine.Config
+	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Tools) != 0 {
+		t.Fatalf("repo file = %s (%v)", data, err)
 	}
 }

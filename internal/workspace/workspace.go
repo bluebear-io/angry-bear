@@ -121,6 +121,25 @@ func SaveRules(p *Project, cfg engine.Config) error {
 	return writeJSON(p.ConfigPath, cfg)
 }
 
+// Rule destinations for SaveRulesTo.
+const (
+	DestRepo    = "repo"    // <root>/.angry-bear/skill_enforcement.json, shared via git
+	DestMachine = "machine" // the project's ConfigPath, local only
+)
+
+// SaveRulesTo writes cfg to the repo or machine rules file, dropping duplicate
+// rules first.
+func SaveRulesTo(p *Project, cfg engine.Config, destination string) error {
+	switch destination {
+	case DestRepo:
+		engine.DeduplicateRules(&cfg)
+		return writeJSON(filepath.Join(p.Root, ".angry-bear", "skill_enforcement.json"), cfg)
+	case DestMachine:
+		return SaveRules(p, cfg)
+	}
+	return fmt.Errorf("unknown rules destination %q", destination)
+}
+
 // SaveSettings writes the global settings. level "global" writes
 // ~/.angry-bear/config.json; "project" writes config.json next to the project's
 // enforcement config.

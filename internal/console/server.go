@@ -39,14 +39,18 @@ type Server struct {
 	proxy *httputil.ReverseProxy
 	hosts map[string]bool
 
-	mu  sync.RWMutex
-	cur *workspace.Project
+	mu     sync.RWMutex
+	cur    *workspace.Project
+	topDir string // git top-level of cur.Root; keys judge runs
 }
 
 // New loads the project at opts.Root and returns a server for it.
 func New(opts Options) (*Server, error) {
 	if opts.Token == "" || opts.Origin == "" {
 		return nil, errors.New("console: Token and Origin are required")
+	}
+	if opts.HookHealth == nil {
+		return nil, errors.New("console: HookHealth is required")
 	}
 	if opts.Home == "" || opts.Root == "" {
 		return nil, errors.New("console: Home and Root are required")
@@ -59,7 +63,8 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("console: invalid Origin %q", opts.Origin)
 	}
-	s := &Server{opts: opts, cur: p, hosts: hosts}
+	s := &Server{opts: opts, hosts: hosts}
+	s.setCurrent(p)
 	if opts.DevProxy != "" {
 		target, err := url.Parse(opts.DevProxy)
 		if err != nil || target.Host == "" {
@@ -76,16 +81,16 @@ func (s *Server) project() *workspace.Project {
 	return s.cur
 }
 
-// reload re-reads the current project from disk.
-func (s *Server) reload() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, err := workspace.Load(s.cur.Root)
-	if err != nil {
-		return err
-	}
+func (s *Server) top() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.topDir
+}
+
+// setCurrent makes p the current project; the caller holds s.mu, or owns s.
+func (s *Server) setCurrent(p *workspace.Project) {
 	s.cur = p
-	return nil
+	s.topDir = topOf(p.Root)
 }
 
 // Handler returns the server's routes.

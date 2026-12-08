@@ -678,3 +678,50 @@ func TestLoadGlobalConfigFromDir_DoesNotAppendCareBear(t *testing.T) {
 		t.Errorf("SkillTTLMinutes = %d, want 10 (not 99 from wrong path)", result.SkillTTLMinutes)
 	}
 }
+
+func TestMergeJudge(t *testing.T) {
+	on, off := true, false
+	base := &JudgeConfig{Enabled: &on, CheckerModel: "sonnet", MaxCheckers: 12, MaxUSD: 4, SkillDirs: []string{"a"}}
+	if MergeJudge(base, nil) != base {
+		t.Error("no override keeps the base")
+	}
+	if got := MergeJudge(nil, base); got == base || got.CheckerModel != "sonnet" {
+		t.Error("no base copies the override")
+	}
+	m := MergeJudge(base, &JudgeConfig{
+		Enabled: &off, RequirePlan: &on, ParentModel: "opus", SeverityPolicy: "p", StateDir: "s", ClaudeBin: "c",
+		Concurrency: 2, MergeUnderLines: 5, MaxDiffBytes: 9, TimeoutMinutes: 3, MaxUSD: 1,
+		SkillMap: []JudgeSkillPath{{Path: "x", Skill: "y"}}, SkillDirs: []string{"b"}, IgnoreSkills: []string{"i"},
+		PlanPaths: []string{"p"}, PlanSkills: []string{"ps"},
+	})
+	if *m.Enabled || !*m.RequirePlan || m.CheckerModel != "sonnet" || m.ParentModel != "opus" || m.MaxCheckers != 12 ||
+		m.MaxUSD != 1 || m.Concurrency != 2 || m.SkillDirs[0] != "b" || len(m.SkillMap) != 1 || m.PlanSkills[0] != "ps" {
+		t.Errorf("merged = %+v", m)
+	}
+	if *base.Enabled != true {
+		t.Error("the base is not changed")
+	}
+}
+
+func TestLoadGlobalConfigFromDirMergesJudge(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.MkdirAll(filepath.Join(home, ".angry-bear"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".angry-bear", "config.json"), []byte(`{"judge":{"enabled":true,"max_checkers":5}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "config.json"), []byte(`{"judge":{"max_checkers":3}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadGlobalConfigFromDir(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Judge == nil || !*cfg.Judge.Enabled || cfg.Judge.MaxCheckers != 3 {
+		t.Errorf("judge = %+v", cfg.Judge)
+	}
+}

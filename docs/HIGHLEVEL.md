@@ -220,6 +220,15 @@ Written to `~/.cursor/hooks.json` → `hooks.{hookType}[]`:
   - Cursor: filters angry-bear entries from all hook type arrays in `hooks.json`
   - Preserves all non-angry-bear hooks
 
+### Commit judge hooks
+
+`angry-bear judge enable` adds two more entries for adapters that implement
+`adapter.JudgeAdapter` (Claude Code): `PreToolUse` and `PostToolUse` with the
+matcher `Bash|PowerShell`, each running `angry-bear judge hook claude`.
+`angry-bear judge disable` removes only those. The judge core
+(`internal/judge`) is agent-agnostic; the adapter supplies the session runner
+(the `claude` CLI) and the output formats. See [judge.md](judge.md).
+
 ## Project Discovery
 
 ### TUI (rescans every startup)

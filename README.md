@@ -28,6 +28,7 @@ git clone https://github.com/bluebear-io/angry-bear.git
 cd angry-bear && make install
 # Binary installed to $GOPATH/bin — ensure it's on your PATH:
 # export PATH="$HOME/go/bin:$PATH"  # add to ~/.zshrc or ~/.bashrc
+# Windows (PowerShell): $env:Path += ";$env:USERPROFILE\go\bin"
 ```
 
 ## Quick Start
@@ -105,6 +106,17 @@ angry-bear disable    # Remove ALL angry-bear hooks (stops enforcement)
 ```
 
 Rules are preserved when disabled. `enable` re-activates.
+
+### `angry-bear judge` — Commit judge
+
+```bash
+angry-bear judge enable              # Turn the judge on and install its hooks
+angry-bear judge disable             # Turn it off and remove its hooks
+angry-bear judge status              # Its settings for this repository
+angry-bear judge plan <base> <head>  # The checkers a push would plan (dry run)
+```
+
+See [Commit judge](#commit-judge).
 
 ### `angry-bear status` — Project overview
 
@@ -274,6 +286,42 @@ Each rule's conditions (`tool`, `path`, `command`, `agent`) are optional and AND
 | `skill_ttl_minutes` | `0` | Skill expiry (0 = never) |
 | `state_ttl_hours` | `24` | Session state retention |
 | `default_agent` | `*` | Default agent for new rules |
+
+## Commit judge
+
+angry-bear's enforcement proves that the agent *loaded* the right skill. The
+commit judge checks that a pushed change *follows* those skills. It is off by
+default:
+
+```bash
+angry-bear judge enable
+```
+
+On every `git push` the agent makes, the judge:
+
+1. maps the pushed files to skills (your `Edit` / `Write` rules, or
+   `judge.skill_map`); a plan file gets only the skills of the paths named in
+   the lines the push changes in it;
+2. plans one reviewer per skill, holding all its aspects and only that
+   skill's files, whatever their size, and refuses the push as "too big,
+   split it" when it would take more than 12 reviewers (there is no cost cap:
+   a big push's cost is paid and logged);
+3. runs the checkers (`sonnet`, 6 at once) and then a parent judge (`opus`)
+   through your own `claude` CLI, in the background. The agent is told the
+   judge started and to run the same command again;
+4. refuses the push only for a **block** with evidence (a bug, a security or
+   data risk, a clear rule break, a plan that cannot run) or an **ask** (your
+   recorded instruction contradicts a rule). Everything else is a warning,
+   handed to the agent after the push.
+
+After a refusal, the next push re-checks only the earlier findings and the
+fix. Verdicts are cached by content, so the same change is not judged twice.
+A commit with a `Port-of: <checkout> <base>..<head>` trailer that copies a
+merged change unchanged is not judged again.
+
+Settings live under `judge` in `config.json`; see
+[docs/configuration.md](docs/configuration.md#judge-object). The design is in
+[docs/judge.md](docs/judge.md).
 
 ## Supported Agents
 

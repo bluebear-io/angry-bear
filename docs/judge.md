@@ -1,0 +1,154 @@
+# Commit Judge — Design
+
+The commit judge reviews every `git push` an AI agent makes against the skills
+that cover the pushed files, before the push runs. It is off by default and is
+turned on with `angry-bear judge enable`.
+
+angry-bear's enforcement hook proves that the agent *loaded* the right skill
+before it edited a file. The judge closes the loop: it checks that the pushed
+change actually *follows* those skills.
+
+## Goals
+
+- **Free for anyone with Claude Code.** The defaults work with the `claude` CLI
+  on the PATH and the agent's own skills. No account, key or service to set up.
+- **Lean.** Each checker reads one aspect of one skill and only its own files'
+  diff. A push that would need too many checkers is refused as "too big"
+  before any money is spent.
+- **Evidence-only blocks.** The judge refuses a push only for a real problem
+  with evidence. Everything else is a warning that reaches the agent after the
+  push.
+- **Non-blocking agent.** A hook has seconds; a review takes minutes. The judge
+  runs in the background and the agent re-runs the same command for its
+  verdict.
+
+## Flow
+
+```
+git push (Bash / PowerShell tool call)
+  │
+  ▼  PreToolUse: angry-bear judge hook claude
+  ├─ not a push / judge disabled / ANGRY_BEAR_JUDGE=1 ............ allow
+  ├─ push names another branch ................................... deny
+  ├─ nothing new since the last judged HEAD ...... last verdict again
+  ├─ Port-of trailer, identical to a passed source ............... allow
+  ├─ only edits of plans already in the base ..................... allow
+  ├─ no changed file maps to a skill ............................. allow
+  ├─ plan checkers ─► over budget ......... deny "task too big, split it"
+  ├─ verdict cached for this exact change ...... pass: allow / fail: deny
+  ├─ lock held (a run in progress) ................. deny "still checking"
+  └─ write job, take the lock, start `angry-bear judge run <job>` in the
+     background ...................... deny "started; run the command again"
+
+angry-bear judge run <job>      (detached)
+  ├─ checkers (checker model), at most `concurrency` at once
+  │    └─ waste guard: stop when spend > 2× estimate or one checker > 5× average
+  ├─ parent judge (parent model) with every finding, the skills' principles
+  │   and the repository's CLAUDE.md
+  └─ write the verdict file, release the lock
+
+PostToolUse: angry-bear judge hook claude
+  └─ the warnings of the push that just ran reach the agent, once
+```
+
+## What is judged
+
+- **The pushed change.** The first push of a branch is judged against its merge
+  base with `origin/HEAD`, `origin/main` or `origin/master`. Later pushes are
+  judged from the HEAD the judge last judged on that branch, so each push is
+  judged once.
+- **Commits are never judged**, only pushes.
+- **The skill map** maps paths to skills. By default it comes from the
+  repository's angry-bear rules: every `Edit` / `Write` rule with a path. A
+  `judge.skill_map` list in `config.json` replaces it.
+- **Skills** are read from `SKILL.md` files in `judge.skill_dirs` (default: the
+  repository's `skill_paths` and `~/.claude/skills`).
+- **Plans and specs** (`judge.plan_paths`, off by default) get the skills of
+  the paths named in backticks in the lines the push changes (never the rest
+  of the plan), plus `judge.plan_skills`.
+
+## Checkers and the budget
+
+A skill is split into aspects: one per `###` section, and one per `##` part
+that has its own text. A `## Principles` part goes to the parent judge, not to
+a checker.
+
+For each group of files (groups keep the diff each checker reads under
+`max_diff_bytes`), every skill a file falls under gets **one reviewer**,
+holding all its aspects and only that skill's files, whatever their size. A
+repository that wants per-aspect splitting sets `merge_under_lines`: a skill
+whose files change more lines is then one checker per aspect.
+
+The estimate is the logged average cost per checker (a merged checker at 1.5×)
+plus a parent. There is no cost cap by default: a big push's cost is paid and
+logged. A push over `max_checkers` (12, which one reviewer per skill rarely
+reaches), or over `max_usd` when one is set, is refused, listing the files by
+skill and how to split the work. The run itself stops when the
+checkers spend more than twice their estimate or one checker costs more than
+five times the average. The waste guard writes an error verdict and the parent
+never runs.
+
+## Severity
+
+Every violation has a severity:
+
+- **block** — only for (a) a correctness bug or an unrequested behaviour
+  change, (b) a data-safety or security risk, (c) a clear violation of a
+  written skill rule or a principle in `CLAUDE.md`, or (d) a plan that cannot
+  be executed as written. It must carry `evidence`; without it, it counts as a
+  warning.
+- **ask** — the change follows a recorded instruction of the user that
+  contradicts a rule. The push is refused with the question to ask the user.
+- **warn** — everything else. Never blocks; reaches the agent after the push
+  through the PostToolUse hook.
+
+The policy text is configurable (`judge.severity_policy`).
+
+## Follow-up rounds
+
+After a refusal, the next push of the same session is a follow-up. Checkers
+judge only the delta from the refused HEAD to the new HEAD. The parent checks
+whether each earlier violation is fixed. Nothing new is hunted in lines the
+fix did not change.
+
+## Caching, lock and background run
+
+- The **verdict key** is a SHA-256 of the change, its files, the text of its
+  skills and, on a follow-up, the earlier violations. The same change pushed
+  again reads its verdict; a changed skill re-judges.
+- A **lock file** per key keeps one run per change. A lock older than the
+  timeout is taken over.
+- The run is **detached** (`angry-bear judge run <job>`); the hook returns at
+  once.
+
+## Port-of shortcut
+
+A commit with the trailer `Port-of: <source checkout> <base>..<head>` says the
+push copies a change that already passed. When the source range is merged
+into the source's `origin/main` or `origin/master`, or the judge recorded it as
+passed, files whose added and removed lines are identical to the source's are
+not judged. The source's root `package.json` name may differ from this one's.
+
+## State
+
+All state lives in `judge.state_dir` (default `~/.angry-bear/judge/`): the
+log (`judge.log`, JSON lines with each session's cost), jobs, locks, verdicts,
+diffs, and the per-branch and per-session records.
+
+## Agent boundary
+
+The judge core (`internal/judge`) is agent-agnostic. It sees a normalized hook
+input and calls a `Runner` interface. The Claude adapter supplies the runner
+(the `claude` CLI, `-p --output-format json`, read-only tools, the prompt on
+stdin), the PreToolUse and PostToolUse hook entries and the PostToolUse
+context format.
+
+## Not ported
+
+These parts of the original, private judge depend on one person's setup:
+
+- the check that a plugin (superpowers) is at its latest version, and its
+  skills as plan checkers (`plan_skills` covers the general case);
+- a separate Claude sign-in for the judge (`CLAUDE_CONFIG_DIR`);
+- the parent's "one push per task of a plan" rule (available as
+  `judge.require_plan`).

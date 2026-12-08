@@ -209,6 +209,46 @@ Default agent name used when auto-detection from stdin JSON fails and the `--age
 
 Directory names to hide in the TUI tree picker when browsing for file paths. These are matched by directory name (not glob pattern) -- a value of `"node_modules"` hides any directory named `node_modules` at any depth.
 
+#### `judge` (object)
+
+**Default:** absent (the commit judge is off)
+
+Settings of the commit judge ([design](judge.md)). `angry-bear judge enable`
+sets `judge.enabled` in `~/.angry-bear/config.json`. A repository's
+`config.json` overrides the global object field by field.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `enabled` | `false` | Turn the judge on |
+| `checker_model` | `"sonnet"` | Model of each checker session |
+| `parent_model` | `"opus"` | Model of the parent judge |
+| `max_checkers` | `12` | Most checkers one push may plan |
+| `max_usd` | none | Cost cap per push; unset: a big push's cost is paid and logged |
+| `concurrency` | `6` | Checkers run at once |
+| `merge_under_lines` | none | Set it to split a skill whose files change more lines into one checker per aspect; unset: one reviewer per skill |
+| `max_diff_bytes` | `1500000` | Most diff one checker reads; a larger file is refused |
+| `timeout_minutes` | `15` | Bound of one session and of the lock |
+| `severity_policy` | built in | Replaces the text that says what blocks and what warns |
+| `state_dir` | `~/.angry-bear/judge` | Log, jobs, locks, verdicts |
+| `skill_map` | from rules | `[{"path": "<glob>", "skill": "<name>"}]`; empty: the `Edit` / `Write` rules |
+| `skill_dirs` | `skill_paths` + `~/.claude/skills` | Where `<skill>/SKILL.md` is looked up |
+| `ignore_skills` | `[]` | Skills never judged |
+| `plan_paths` | `[]` | Globs of plan and spec files |
+| `plan_skills` | `[]` | Skills that judge every plan file |
+| `require_plan` | `false` | The parent refuses code no plan task covers |
+| `claude_bin` | `"claude"` | The CLI that runs the sessions |
+
+```json
+{
+  "judge": {
+    "enabled": true,
+    "max_usd": 2,
+    "plan_paths": ["docs/plans/*.md"],
+    "plan_skills": ["plan-standards"]
+  }
+}
+```
+
 ---
 
 ## Config Merge Behavior

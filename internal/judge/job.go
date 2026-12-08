@@ -1,0 +1,244 @@
+package judge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// SessionRequest is one model session the judge asks for.
+type SessionRequest struct {
+	Model  string
+	Prompt string
+	// Dir is the repository the session reads.
+	Dir string
+	// ReadDirs are extra directories the session may read (skills, state).
+	ReadDirs []string
+}
+
+// SessionResult is a session's answer.
+type SessionResult struct {
+	// Text is the model's final answer.
+	Text string
+	// CostUSD is the session's cost when the runner knows it.
+	CostUSD *float64
+	// Err is set when the session failed.
+	Err error
+}
+
+// Runner runs one read-only model session. Adapters implement it.
+type Runner interface {
+	Run(ctx context.Context, req SessionRequest) SessionResult
+}
+
+// Job is one background judging of one change.
+type Job struct {
+	Top         string      `json:"top"`
+	Session     string      `json:"session"`
+	Checkers    []Checker   `json:"checkers"`
+	Parent      ParentInput `json:"parent"`
+	ReadDirs    []string    `json:"read_dirs,omitempty"`
+	VerdictFile string      `json:"verdict_file"`
+	LockFile    string      `json:"lock_file"`
+	LockToken   string      `json:"lock_token"`
+	FollowUp    *FollowUp   `json:"follow_up,omitempty"`
+	DeltaError  string      `json:"delta_error,omitempty"`
+	EstUSD      float64     `json:"est_usd"`
+	CheckerUSD  float64     `json:"checker_usd"`
+	ParentUSD   float64     `json:"parent_usd"`
+	Concurrency int         `json:"concurrency"`
+	Checker     string      `json:"checker_model"`
+	ParentModel string      `json:"parent_model"`
+	TimeoutSecs int         `json:"timeout_seconds"`
+	// Bin is the CLI the runner runs (the agent's).
+	Bin string `json:"bin"`
+}
+
+type sessionOutcome struct {
+	verdict *Verdict
+	seconds int
+	cost    float64
+}
+
+func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt, label string, files int) sessionOutcome {
+	started := time.Now()
+	sctx := ctx
+	if j.TimeoutSecs > 0 {
+		var cancel context.CancelFunc
+		sctx, cancel = context.WithTimeout(ctx, time.Duration(j.TimeoutSecs)*time.Second)
+		defer cancel()
+	}
+	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs})
+	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}
+	if res.Err == nil {
+		out.verdict = ParseVerdict(res.Text)
+	}
+	fields := map[string]any{"top": j.Top, "session": j.Session, "judge": label, "model": model, "files": files, "seconds": out.seconds, "follow_up": j.FollowUp != nil}
+	if res.CostUSD != nil {
+		out.cost = *res.CostUSD
+		fields["cost"] = *res.CostUSD
+	}
+	if j.DeltaError != "" {
+		fields["delta_error"] = j.DeltaError
+	}
+	if out.verdict != nil {
+		b, w := Decide(out.verdict)
+		fields["verdict"], fields["blocks"], fields["warns"] = out.verdict.Verdict, len(b), len(w)
+	} else {
+		msg := "no readable verdict"
+		if res.Err != nil {
+			msg = res.Err.Error()
+		}
+		fields["error"] = truncate(msg, 500)
+	}
+	store.Log(fields)
+	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// RunJob judges one change: the checkers, at most Concurrency at once, then
+// the parent judge with all their findings. The parent's verdict is written,
+// then the lock released. A checker with no readable answer makes the verdict
+// an error and the parent is not run. The waste guard stops the checkers when
+// they spend more than WasteFactor times their estimate, or one costs more
+// than OneCheckerWasteFactor times the average.
+func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
+	defer releaseLock(j.LockFile, j.LockToken)
+	write := func(v Verdict) {
+		data, err := json.Marshal(v)
+		if err == nil {
+			err = os.WriteFile(j.VerdictFile, data, 0o644)
+		}
+		if err != nil {
+			store.Log(map[string]any{"top": j.Top, "error": "writing verdict: " + err.Error()})
+		}
+	}
+	checkerUSD := j.CheckerUSD
+	if checkerUSD <= 0 {
+		checkerUSD = DefaultCheckerUSD
+	}
+	parentUSD := j.ParentUSD
+	if parentUSD <= 0 {
+		parentUSD = DefaultParentUSD
+	}
+	estimate := j.EstUSD - parentUSD
+	if estimate < checkerUSD {
+		estimate = checkerUSD
+	}
+	results := make([]*sessionOutcome, len(j.Checkers))
+	var mu sync.Mutex
+	next, spent, waste := 0, 0.0, ""
+	worker := func() {
+		for {
+			mu.Lock()
+			if next >= len(j.Checkers) || waste != "" {
+				mu.Unlock()
+				return
+			}
+			i := next
+			next++
+			mu.Unlock()
+			c := j.Checkers[i]
+			fu := j.FollowUp
+			if fu != nil && c.DeltaFile != "" {
+				fu = &FollowUp{Violations: fu.Violations, DeltaFile: c.DeltaFile}
+			}
+			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
+			out := j.session(ctx, r, store, j.Checker, prompt, c.Aspect.Name, len(c.Files))
+			mu.Lock()
+			results[i] = &out
+			spent += out.cost
+			switch {
+			case waste != "":
+			case out.cost > OneCheckerWasteFactor*checkerUSD:
+				waste = fmt.Sprintf("the checker of %s cost $%.2f, more than %g times a checker's $%.2f", c.Aspect.Name, out.cost, OneCheckerWasteFactor, checkerUSD)
+			case spent > WasteFactor*estimate:
+				waste = fmt.Sprintf("the checkers spent $%.2f, more than %g times their estimate of $%.2f", spent, WasteFactor, estimate)
+			}
+			mu.Unlock()
+		}
+	}
+	n := j.Concurrency
+	if n <= 0 {
+		n = DefaultConcurrency
+	}
+	if n > len(j.Checkers) {
+		n = len(j.Checkers)
+	}
+	var wg sync.WaitGroup
+	for k := 0; k < n; k++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			worker()
+		}()
+	}
+	wg.Wait()
+
+	started, checkerSeconds := 0, 0
+	for _, o := range results {
+		if o != nil {
+			started++
+			if o.seconds > checkerSeconds {
+				checkerSeconds = o.seconds
+			}
+		}
+	}
+	if waste != "" {
+		store.Log(map[string]any{"top": j.Top, "session": j.Session, "stopped": "waste", "why": waste, "started": started, "planned": len(j.Checkers), "cost": spent})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s, after %d of %d checkers. The task is too big for one push: split it into smaller tasks, each its own push, then push again", waste, started, len(j.Checkers))})
+		return
+	}
+	var unread []string
+	var findings []Violation
+	for i, o := range results {
+		if o == nil || o.verdict == nil {
+			unread = append(unread, j.Checkers[i].Aspect.Name)
+			continue
+		}
+		for _, v := range o.verdict.Violations {
+			v.Aspect = j.Checkers[i].Aspect.Name
+			findings = append(findings, v)
+		}
+	}
+	if len(unread) > 0 {
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the checkers of %s after %d s", strings.Join(unread, ", "), checkerSeconds), Seconds: checkerSeconds})
+		return
+	}
+	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
+	parent := j.session(ctx, r, store, j.ParentModel, prompt, "parent", len(j.Parent.Files))
+	seconds := checkerSeconds + parent.seconds
+	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
+	if parent.verdict == nil {
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds})
+		return
+	}
+	v := *parent.verdict
+	v.Seconds = seconds
+	write(v)
+}
+
+// RunJobFile loads a job file, runs it and removes the file.
+func RunJobFile(ctx context.Context, path string, r Runner, store *Store) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading job %s: %w", path, err)
+	}
+	defer os.Remove(path)
+	var j Job
+	if err := json.Unmarshal(data, &j); err != nil {
+		return fmt.Errorf("parsing job %s: %w", path, err)
+	}
+	RunJob(ctx, &j, r, store)
+	return nil
+}

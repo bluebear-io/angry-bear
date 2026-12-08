@@ -30,7 +30,7 @@ func NewRootCommand() *cobra.Command {
 			// Auto-install hooks on every command except hook/completion
 			// (hook would cause infinite recursion, completion is non-interactive)
 			name := cmd.Name()
-			if name == "hook" || name == "completion" || name == "version" || name == "enable" || name == "disable" || name == "doctor" {
+			if name == "hook" || name == "completion" || name == "version" || name == "enable" || name == "disable" || name == "doctor" || name == "run" {
 				return nil
 			}
 			InitAgentOptions()
@@ -53,6 +53,7 @@ func NewRootCommand() *cobra.Command {
 	rootCmd.AddCommand(NewRmCommand())
 	rootCmd.AddCommand(NewEnableCommand())
 	rootCmd.AddCommand(NewDisableCommand())
+	rootCmd.AddCommand(NewJudgeCommand())
 
 	return rootCmd
 }

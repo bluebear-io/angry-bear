@@ -29,6 +29,119 @@ type GlobalConfig struct {
 	SkillTTLMinutes int      `json:"skill_ttl_minutes"`
 	DefaultAgent    string   `json:"default_agent"`
 	IgnorePatterns  []string `json:"ignore_patterns"`
+	// Judge configures the commit judge. Nil means "not configured" (off).
+	Judge *JudgeConfig `json:"judge,omitempty"`
+}
+
+// JudgeConfig configures the commit judge. Every zero field takes its default
+// (see internal/judge). A project-level value overrides the global one field
+// by field.
+type JudgeConfig struct {
+	// Enabled turns the judge on. Nil and false both mean off.
+	Enabled *bool `json:"enabled,omitempty"`
+	// CheckerModel is the model of each checker session (default "sonnet").
+	CheckerModel string `json:"checker_model,omitempty"`
+	// ParentModel is the model of the parent judge (default "opus").
+	ParentModel string `json:"parent_model,omitempty"`
+	// MaxCheckers is the most checkers one push may plan (default 12).
+	MaxCheckers int `json:"max_checkers,omitempty"`
+	// MaxUSD is the most one push may be estimated to cost (default 4).
+	MaxUSD float64 `json:"max_usd,omitempty"`
+	// Concurrency is how many checkers run at once (default 6).
+	Concurrency int `json:"concurrency,omitempty"`
+	// MergeUnderLines: a skill whose files change at most this many lines is
+	// one checker of all its aspects (default 200).
+	MergeUnderLines int `json:"merge_under_lines,omitempty"`
+	// MaxDiffBytes is the most diff one checker reads (default 1500000).
+	MaxDiffBytes int `json:"max_diff_bytes,omitempty"`
+	// TimeoutMinutes bounds one session and the lock's life (default 15).
+	TimeoutMinutes int `json:"timeout_minutes,omitempty"`
+	// SeverityPolicy replaces the default severity policy text.
+	SeverityPolicy string `json:"severity_policy,omitempty"`
+	// StateDir is where the judge keeps its state (default ~/.angry-bear/judge).
+	StateDir string `json:"state_dir,omitempty"`
+	// SkillMap lists which skill covers which paths. Empty: the repository's
+	// Edit and Write rules are the map.
+	SkillMap []JudgeSkillPath `json:"skill_map,omitempty"`
+	// SkillDirs are where SKILL.md files are looked up (default: skill_paths
+	// and ~/.claude/skills).
+	SkillDirs []string `json:"skill_dirs,omitempty"`
+	// IgnoreSkills are skills never judged (process skills, for example).
+	IgnoreSkills []string `json:"ignore_skills,omitempty"`
+	// PlanPaths are globs of plan and spec files (default none).
+	PlanPaths []string `json:"plan_paths,omitempty"`
+	// PlanSkills are skills that judge every plan file.
+	PlanSkills []string `json:"plan_skills,omitempty"`
+	// RequirePlan makes the parent refuse code that no plan task covers.
+	RequirePlan *bool `json:"require_plan,omitempty"`
+	// ClaudeBin is the claude CLI to run (default "claude" on the PATH).
+	ClaudeBin string `json:"claude_bin,omitempty"`
+}
+
+// JudgeSkillPath maps a path glob to the skill that covers it.
+type JudgeSkillPath struct {
+	Path  string `json:"path"`
+	Skill string `json:"skill"`
+}
+
+// MergeJudge returns base with every non-zero field of over applied. Either
+// may be nil.
+func MergeJudge(base, over *JudgeConfig) *JudgeConfig {
+	if over == nil {
+		return base
+	}
+	if base == nil {
+		c := *over
+		return &c
+	}
+	m := *base
+	if over.Enabled != nil {
+		m.Enabled = over.Enabled
+	}
+	if over.RequirePlan != nil {
+		m.RequirePlan = over.RequirePlan
+	}
+	setString(&m.CheckerModel, over.CheckerModel)
+	setString(&m.ParentModel, over.ParentModel)
+	setString(&m.SeverityPolicy, over.SeverityPolicy)
+	setString(&m.StateDir, over.StateDir)
+	setString(&m.ClaudeBin, over.ClaudeBin)
+	setInt(&m.MaxCheckers, over.MaxCheckers)
+	setInt(&m.Concurrency, over.Concurrency)
+	setInt(&m.MergeUnderLines, over.MergeUnderLines)
+	setInt(&m.MaxDiffBytes, over.MaxDiffBytes)
+	setInt(&m.TimeoutMinutes, over.TimeoutMinutes)
+	if over.MaxUSD > 0 {
+		m.MaxUSD = over.MaxUSD
+	}
+	if len(over.SkillMap) > 0 {
+		m.SkillMap = over.SkillMap
+	}
+	if len(over.SkillDirs) > 0 {
+		m.SkillDirs = over.SkillDirs
+	}
+	if len(over.IgnoreSkills) > 0 {
+		m.IgnoreSkills = over.IgnoreSkills
+	}
+	if len(over.PlanPaths) > 0 {
+		m.PlanPaths = over.PlanPaths
+	}
+	if len(over.PlanSkills) > 0 {
+		m.PlanSkills = over.PlanSkills
+	}
+	return &m
+}
+
+func setString(dst *string, v string) {
+	if v != "" {
+		*dst = v
+	}
+}
+
+func setInt(dst *int, v int) {
+	if v > 0 {
+		*dst = v
+	}
 }
 
 // RuleSource indicates where a rule was loaded from.

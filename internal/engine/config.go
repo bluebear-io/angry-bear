@@ -336,6 +336,7 @@ func LoadGlobalConfig(projectRoot string) (*GlobalConfig, error) {
 	if len(project.IgnorePatterns) > 0 {
 		merged.IgnorePatterns = project.IgnorePatterns
 	}
+	merged.Judge = MergeJudge(base.Judge, project.Judge)
 
 	return &merged, nil
 }
@@ -460,6 +461,7 @@ func LoadGlobalConfigFromDir(dir string) (*GlobalConfig, error) {
 	if len(project.IgnorePatterns) > 0 {
 		base.IgnorePatterns = project.IgnorePatterns
 	}
+	base.Judge = MergeJudge(base.Judge, project.Judge)
 	return base, nil
 }
 

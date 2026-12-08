@@ -20,7 +20,17 @@ export const apiLogic = apiBase.enhanceEndpoints({
     getJudgeRun: {
       providesTags: (_result, _error, id) => ['ProjectData', { type: 'RunDetail', id }],
     },
-    getAnger: { providesTags: ['ProjectData', 'Anger'] },
+    getAnger: {
+      providesTags: ['ProjectData', 'Anger'],
+      // Logged here, once per request, rather than by each bear that reads the query.
+      onQueryStarted: async (_arg, { queryFulfilled }) => {
+        try {
+          await queryFulfilled
+        } catch (error) {
+          logger.error('Failed to load the bear anger', error)
+        }
+      },
+    },
 
     addRule: {
       onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {

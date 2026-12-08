@@ -61,6 +61,7 @@ const movedForward = (before: string | undefined, after: string | undefined): bo
   after !== undefined && (before === undefined || Date.parse(after) > Date.parse(before))
 
 export const reactionFor = (before: BearMoments, after: BearMoments): BearReaction | null => {
+  if (before.projectRoot !== after.projectRoot) return null
   const newViolation = movedForward(before.lastViolationAt, after.lastViolationAt)
     ? after.lastViolationAt
     : undefined

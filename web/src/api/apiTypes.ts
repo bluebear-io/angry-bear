@@ -170,6 +170,8 @@ type RawRunListItem = RawRunMeta & { summary: RawRunSummary }
 type RawRun = { meta: RawRunMeta; events: RawRunEvent[]; summary: RawRunSummary }
 
 type RawAnger = {
+  // The project the anger was computed for, so a project switch is not read as new activity.
+  project_root: string
   score: number
   level: AngerLevel
   next: number

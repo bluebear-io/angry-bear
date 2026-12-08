@@ -1,11 +1,22 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { Provider } from 'react-redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AngerBarView, AngryBearView, useBearReaction } from '.'
+import { setToken } from '@store/session/sessionSlice'
+import { makeStore } from '@store/store'
+import { logger } from '@shared/utils/logger'
+import { server } from '@test/server'
+import { AngerBarView, AngryBearView, useBearAnger, useBearReaction } from '.'
+import type { ReactNode } from 'react'
 import type { Anger } from '@api/apiTypes'
 
-const CALM: Anger = { score: 0, level: 'calm', next: 1 }
+const PROJECT = '/work/api'
+const OTHER_PROJECT = '/work/web'
+
+const CALM: Anger = { projectRoot: PROJECT, score: 0, level: 'calm', next: 1 }
 
 const GRUMPY: Anger = {
+  projectRoot: PROJECT,
   score: 2,
   level: 'grumpy',
   next: 5,
@@ -75,6 +86,26 @@ describe('useBearReaction', () => {
     expect(result.current.reaction).toBeNull()
   })
 
+  it('takes a switched project as a new baseline, then reacts to its next violation', () => {
+    const { result, rerender } = renderReaction(GRUMPY)
+    const other: Anger = {
+      projectRoot: OTHER_PROJECT,
+      score: 1,
+      level: 'grumpy',
+      next: 5,
+      lastViolationAt: '2026-12-09T11:00:00Z',
+      lastPassAt: '2026-12-09T11:30:00Z',
+    }
+
+    // The old project's anger stays cached until the new project's arrives.
+    rerender({ anger: { ...GRUMPY } })
+    rerender({ anger: other })
+    expect(result.current.reaction).toBeNull()
+
+    rerender({ anger: { ...other, score: 2, lastViolationAt: '2026-12-09T12:00:00Z' } })
+    expect(result.current.reaction).toBe('stomp')
+  })
+
   it('plays no reaction when the user prefers reduced motion', () => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => mediaQueryList(query, true))
     const { result, rerender } = renderReaction(GRUMPY)
@@ -82,6 +113,27 @@ describe('useBearReaction', () => {
     rerender({ anger: { ...GRUMPY, score: 3, lastViolationAt: '2026-12-09T11:00:00Z' } })
 
     expect(result.current.reaction).toBeNull()
+  })
+})
+
+describe('useBearAnger', () => {
+  it('logs a failed anger load once, however many bears read it', async () => {
+    server.use(
+      http.get('/api/anger', () => HttpResponse.json({ error: 'reading events' }, { status: 500 }))
+    )
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    const store = makeStore()
+    store.dispatch(setToken('tok'))
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>{children}</Provider>
+    )
+
+    const header = renderHook(() => useBearAnger(), { wrapper })
+    const overview = renderHook(() => useBearAnger(), { wrapper })
+
+    await waitFor(() => expect(header.result.current.isError).toBe(true))
+    expect(overview.result.current.isError).toBe(true)
+    expect(logError).toHaveBeenCalledTimes(1)
   })
 })
 

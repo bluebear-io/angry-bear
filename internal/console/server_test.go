@@ -201,6 +201,9 @@ func TestAngerCountsRecentBlocksOfThisProject(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"score":1`) {
 		t.Fatalf("anger = %s", rec.Body)
 	}
+	if !strings.Contains(rec.Body.String(), `"project_root":"`+root+`"`) {
+		t.Fatalf("anger does not name its project %s: %s", root, rec.Body)
+	}
 }
 
 func TestRejectsForeignHost(t *testing.T) {

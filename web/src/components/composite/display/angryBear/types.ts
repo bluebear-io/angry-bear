@@ -8,6 +8,7 @@ export type BearSize = 'sm' | 'lg'
 export type BearMood = AngerLevel | 'happy'
 
 export type BearMoments = {
+  projectRoot: string
   lastViolationAt?: string
   lastPassAt?: string
 }

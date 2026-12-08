@@ -485,6 +485,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 }
 
 type angerDTO struct {
+	ProjectRoot     string     `json:"project_root"`
 	Score           int        `json:"score"`
 	Level           string     `json:"level"`
 	Next            int        `json:"next"`
@@ -526,7 +527,7 @@ func (s *Server) computeAnger() (angerDTO, error) {
 	}
 	a := anger.Compute(evs, verdicts, hookProjectName(p.Root), top, time.Now())
 	return angerDTO{
-		Score: a.Score, Level: string(a.Level), Next: a.Next,
+		ProjectRoot: p.Root, Score: a.Score, Level: string(a.Level), Next: a.Next,
 		LastViolationAt: optTime(a.LastViolationAt), LastPassAt: optTime(a.LastPassAt),
 	}, nil
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,9 +14,8 @@ import (
 
 	"github.com/bluebear-io/angry-bear/internal/adapter"
 	"github.com/bluebear-io/angry-bear/internal/engine"
-	"github.com/bluebear-io/angry-bear/internal/scanner"
-	"github.com/bluebear-io/angry-bear/internal/state"
 	"github.com/bluebear-io/angry-bear/internal/tui"
+	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 // NewRootCommand builds and returns the root command with all subcommands.
@@ -75,11 +73,10 @@ func tuiRunE(cmd *cobra.Command, args []string) error {
 func tuiRunOnce(cmd *cobra.Command, args []string) (bool, error) {
 	logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	// 1. Discover all projects on the machine via adapter registry.
-	registry := adapter.NewRegistry()
-	projects, err := registry.ScanAllProjects()
+	// 1. Discover projects on the machine that have skills.
+	projects, err := workspace.Projects()
 	if err != nil {
-		return false, fmt.Errorf("scanning projects: %w", err)
+		return false, err
 	}
 
 	// Show logo
@@ -96,13 +93,9 @@ func tuiRunOnce(cmd *cobra.Command, args []string) (bool, error) {
 		}
 		projectRoot = engine.ResolveProjectRoot(cwd)
 	} else {
-		// Build options for the project picker — show skill count, filter out 0-skill projects
 		var opts []huh.Option[string]
 		for _, p := range projects {
-			skillCount := countSkillsForProject(p.Path)
-			if skillCount == 0 {
-				continue
-			}
+			skillCount := workspace.CountSkills(p.Path)
 			agents := strings.Join(p.Agents, ", ")
 			copies := ""
 			if len(p.LocalPaths) > 1 {
@@ -153,81 +146,21 @@ func tuiRunOnce(cmd *cobra.Command, args []string) (bool, error) {
 	}
 
 loadConfig:
-	// 2. Resolve repo identity and load config from repo-keyed dir.
-	repo := engine.ResolveRepoIdentity(projectRoot)
-	var repoConfigDir string
-	if repo != nil {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			logger.Warn("failed to get home directory for repo config", "error", err)
-		} else {
-			repoConfigDir = engine.RepoConfigDir(home, repo)
-			err = os.MkdirAll(repoConfigDir, 0o755)
-			if err != nil {
-				logger.Warn("failed to create repo config directory", "path", repoConfigDir, "error", err)
-			}
-		}
-	}
-
-	// Load rules: merge repo-level (committed) + machine-level (local) rules.
-	rules, err := engine.LoadMergedConfig(projectRoot, repoConfigDir)
+	proj, err := workspace.Load(projectRoot)
 	if err != nil {
-		return false, fmt.Errorf("loading enforcement config: %w", err)
+		return false, err
 	}
-
-	// Build a Config struct and source tracking from loaded rules.
-	cfg := engine.Config{Version: 1}
-	var ruleSources []string
-	for _, mr := range rules {
-		cfg.Tools = append(cfg.Tools, mr.Rule)
-		ruleSources = append(ruleSources, mr.Source)
+	if configPath, _ := cmd.Flags().GetString("config"); configPath != "" {
+		proj.ConfigPath = configPath
 	}
-
-	// Determine the config file path for saving (machine-level by default).
-	configPath, _ := cmd.Flags().GetString("config")
-	if configPath == "" {
-		if repoConfigDir != "" {
-			configPath = filepath.Join(repoConfigDir, "skill_enforcement.json")
-		} else {
-			configPath = filepath.Join(projectRoot, ".angry-bear", "skill_enforcement.json")
-		}
-	}
-
-	// 3. Load global config for skill paths.
-	globalCfg, err := engine.LoadGlobalConfig(projectRoot)
-	if err != nil {
-		return false, fmt.Errorf("loading global config: %w", err)
-	}
-
-	// 4. Resolve skill paths relative to project root.
-	var skillPaths []string
-	for _, sp := range globalCfg.SkillPaths {
-		if filepath.IsAbs(sp) {
-			skillPaths = append(skillPaths, sp)
-		} else {
-			skillPaths = append(skillPaths, filepath.Join(projectRoot, sp))
-		}
-	}
-
-	// 5. Scan skills from configured paths.
-	skills, err := scanner.ScanSkills(skillPaths)
-	if err != nil {
-		return false, fmt.Errorf("scanning skills: %w", err)
-	}
-
-	// 6. Collect loaded skills from all active sessions.
-	loadedSkills := state.CollectLoadedSkills(engine.ResolveStateDir(projectRoot))
-
-	// 7. Build available local paths list for the TUI settings view.
-	var availablePaths []string
 	if selectedProject != nil {
-		availablePaths = selectedProject.LocalPaths
+		proj.Paths = selectedProject.LocalPaths
 	}
 
-	// 8. Create TUI model and load event log.
-	model := tui.NewApp(cfg, ruleSources, configPath, projectRoot, skills, loadedSkills, globalCfg, repoConfigDir, availablePaths)
+	// 2. Create TUI model and load event log.
+	model := tui.NewApp(proj.Config, proj.RuleSources, proj.ConfigPath, proj.Root, proj.Skills, proj.Loaded, proj.Global, proj.RepoConfigDir, proj.Paths)
 	model.SetHookHealthFn(CheckHookHealth)
-	model.LoadEvents(projectRoot)
+	model.LoadEvents(proj.Root)
 	p := tea.NewProgram(model, tea.WithAltScreen())
 	finalModel, err := p.Run()
 	if err != nil {
@@ -304,27 +237,6 @@ func resolveCheckoutPath(selectedPath string, project *adapter.MergedProject, lo
 	}
 
 	return chosenPath, nil
-}
-
-// countSkillsForProject counts how many skills are available in a project directory.
-func countSkillsForProject(projectPath string) int {
-	globalCfg, err := engine.LoadGlobalConfig(projectPath)
-	if err != nil {
-		return 0
-	}
-	var skillPaths []string
-	for _, sp := range globalCfg.SkillPaths {
-		if filepath.IsAbs(sp) {
-			skillPaths = append(skillPaths, sp)
-		} else {
-			skillPaths = append(skillPaths, filepath.Join(projectPath, sp))
-		}
-	}
-	skills, err := scanner.ScanSkills(skillPaths)
-	if err != nil {
-		return 0
-	}
-	return len(skills)
 }
 
 // Execute runs the root command.

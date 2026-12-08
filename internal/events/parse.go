@@ -27,7 +27,7 @@ type Event struct {
 	IsBlock  bool      // True if BLOCK action
 	IsLoad   bool      // True if SKILL-LOAD event
 	IsExpire bool      // True if SKILL-TTL expire event
-	LineIdx  int       // Original index in eventLines
+	LineIdx  int       // Index in the input slice
 }
 
 // Parse parses a single pipe-delimited event log line into an Event.

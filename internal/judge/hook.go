@@ -499,6 +499,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	}
 	readDirs := append(append([]string{}, s.SkillDirs...), s.StateDir)
 	return &Job{
+		RunID: NewRunID(time.Now()), Branch: branch,
 		Top: top, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
 		Parent: ParentInput{
 			Policy: s.SeverityPolicy, Top: top, Principles: principles, ClaudeMd: claudeMd, Files: files,

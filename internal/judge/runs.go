@@ -1,0 +1,236 @@
+package judge
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+)
+
+// KeepRuns is how many recorded runs a state dir keeps.
+const KeepRuns = 50
+
+// Run event types.
+const (
+	EventCheckerStarted = "checker_started"
+	EventToolUse        = "tool_use"
+	EventText           = "text"
+	EventFinding        = "finding"
+	EventCheckerDone    = "checker_done"
+	EventParentStarted  = "parent_started"
+	EventVerdict        = "verdict"
+)
+
+// RunMeta describes one recorded judge run.
+type RunMeta struct {
+	ID       string    `json:"id"`
+	Top      string    `json:"top"`
+	Branch   string    `json:"branch"`
+	Session  string    `json:"session"`
+	Started  time.Time `json:"started"`
+	Checkers []Checker `json:"checkers"`
+}
+
+// RunEvent is one step of a run.
+type RunEvent struct {
+	Type     string    `json:"type"`
+	At       time.Time `json:"at"`
+	Checker  string    `json:"checker,omitempty"`
+	Tool     string    `json:"tool,omitempty"`
+	Path     string    `json:"path,omitempty"`
+	Text     string    `json:"text,omitempty"`
+	File     string    `json:"file,omitempty"`
+	Line     int       `json:"line,omitempty"`
+	Severity string    `json:"severity,omitempty"`
+	Summary  string    `json:"summary,omitempty"`
+	Cost     float64   `json:"cost,omitempty"`
+	Seconds  int       `json:"seconds,omitempty"`
+	Verdict  *Verdict  `json:"verdict,omitempty"`
+}
+
+// NewRunID returns a sortable, unique run id.
+func NewRunID(now time.Time) string {
+	b := make([]byte, 3)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b)
+}
+
+// Recorder appends a run's events to runs/<id>/events.jsonl. A recorder that
+// failed to start, or later fails to write, logs and drops events: recording
+// never affects the judge.
+type Recorder struct {
+	mu    sync.Mutex
+	path  string
+	store *Store
+	off   bool
+}
+
+// NewRecorder creates the run directory under dir (the runs directory),
+// writes run.json and prunes old runs.
+func NewRecorder(dir string, meta RunMeta, store *Store) *Recorder {
+	r := &Recorder{store: store}
+	runDir := filepath.Join(dir, meta.ID)
+	r.path = filepath.Join(runDir, "events.jsonl")
+	data, err := json.Marshal(meta)
+	if err == nil {
+		err = os.MkdirAll(runDir, 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(runDir, "run.json"), data, 0o644)
+	}
+	if err != nil {
+		r.off = true
+		r.logErr("starting run record", err)
+		return r
+	}
+	if err := PruneRuns(dir, KeepRuns); err != nil {
+		r.logErr("pruning runs", err)
+	}
+	return r
+}
+
+func (r *Recorder) logErr(what string, err error) {
+	r.store.Log(map[string]any{"error": what + ": " + err.Error()})
+}
+
+// Emit appends one event. It is safe for concurrent use.
+func (r *Recorder) Emit(ev RunEvent) {
+	if ev.At.IsZero() {
+		ev.At = time.Now().UTC()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.off {
+		return
+	}
+	data, err := json.Marshal(ev)
+	if err == nil {
+		err = appendLine(r.path, append(data, '\n'))
+	}
+	if err != nil {
+		r.off = true
+		r.logErr("recording event", err)
+	}
+}
+
+func appendLine(path string, line []byte) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func readMeta(dir, id string) (RunMeta, error) {
+	var m RunMeta
+	data, err := os.ReadFile(filepath.Join(dir, id, "run.json"))
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, fmt.Errorf("parsing run %s: %w", id, err)
+	}
+	return m, nil
+}
+
+// ListRuns returns the recorded runs, newest first. Directories without a
+// readable run.json are skipped.
+func ListRuns(dir string) ([]RunMeta, error) {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var runs []RunMeta
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		if m, err := readMeta(dir, e.Name()); err == nil {
+			runs = append(runs, m)
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool {
+		if !runs[i].Started.Equal(runs[j].Started) {
+			return runs[i].Started.After(runs[j].Started)
+		}
+		return runs[i].ID > runs[j].ID
+	})
+	return runs, nil
+}
+
+// ReadRun returns a run and its events. A last line cut short by a run still
+// writing is skipped.
+func ReadRun(dir, id string) (RunMeta, []RunEvent, error) {
+	meta, err := readMeta(dir, id)
+	if err != nil {
+		return RunMeta{}, nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, id, "events.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return meta, nil, nil
+	}
+	if err != nil {
+		return RunMeta{}, nil, err
+	}
+	var events []RunEvent
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(nil, 16<<20)
+	var lines [][]byte
+	for sc.Scan() {
+		if len(bytes.TrimSpace(sc.Bytes())) > 0 {
+			lines = append(lines, append([]byte(nil), sc.Bytes()...))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return RunMeta{}, nil, err
+	}
+	for i, line := range lines {
+		var ev RunEvent
+		if err := json.Unmarshal(line, &ev); err != nil {
+			if i == len(lines)-1 {
+				break
+			}
+			return RunMeta{}, nil, fmt.Errorf("run %s event %d: %w", id, i+1, err)
+		}
+		events = append(events, ev)
+	}
+	return meta, events, nil
+}
+
+// PruneRuns removes all but the keep newest runs.
+func PruneRuns(dir string, keep int) error {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, e := range ents {
+		if e.IsDir() {
+			ids = append(ids, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	for i := keep; i < len(ids); i++ {
+		if err := os.RemoveAll(filepath.Join(dir, ids[i])); err != nil {
+			return err
+		}
+	}
+	return nil
+}

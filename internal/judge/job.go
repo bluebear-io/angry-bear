@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,8 @@ type Runner interface {
 
 // Job is one background judging of one change.
 type Job struct {
+	RunID       string      `json:"run_id"`
+	Branch      string      `json:"branch"`
 	Top         string      `json:"top"`
 	Session     string      `json:"session"`
 	Checkers    []Checker   `json:"checkers"`
@@ -114,7 +117,14 @@ func truncate(s string, n int) string {
 // than OneCheckerWasteFactor times the average.
 func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	defer releaseLock(j.LockFile, j.LockToken)
+	if j.RunID == "" {
+		j.RunID = NewRunID(time.Now())
+	}
+	rec := NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
+		ID: j.RunID, Top: j.Top, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
+	}, store)
 	write := func(v Verdict) {
+		rec.Emit(RunEvent{Type: EventVerdict, Verdict: &v})
 		data, err := json.Marshal(v)
 		if err == nil {
 			err = os.WriteFile(j.VerdictFile, data, 0o644)
@@ -154,7 +164,9 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 				fu = &FollowUp{Violations: fu.Violations, DeltaFile: c.DeltaFile}
 			}
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
+			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name})
 			out := j.session(ctx, r, store, j.Checker, prompt, c.Aspect.Name, len(c.Files))
+			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, Cost: out.cost, Seconds: out.seconds})
 			mu.Lock()
 			results[i] = &out
 			spent += out.cost
@@ -216,6 +228,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		return
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
+	rec.Emit(RunEvent{Type: EventParentStarted})
 	parent := j.session(ctx, r, store, j.ParentModel, prompt, "parent", len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})

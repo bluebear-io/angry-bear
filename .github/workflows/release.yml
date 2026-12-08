@@ -25,7 +25,9 @@ jobs:
           go-version-file: go.mod
       - uses: goreleaser/goreleaser-action@v7
         with:
-          version: "~> v2"
+          # 2.19+ deprecates homebrew_casks.hooks.post.install; its replacement emits
+          # postflight_steps, which takes Homebrew install steps, not the Ruby hook we ship.
+          version: "v2.18.3"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

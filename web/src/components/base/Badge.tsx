@@ -11,6 +11,8 @@ export const BADGE_VARIANTS = [
   'secondary',
   'destructive',
   'outline',
+  'ghost',
+  'link',
 ] as const satisfies readonly NonNullable<BadgeProps['variant']>[]
 
 export function Badge({ variant, className, ...props }: BadgeProps) {

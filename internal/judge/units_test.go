@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -235,8 +236,14 @@ func TestEstimateAndBudget(t *testing.T) {
 			t.Errorf("refusal lacks %q:\n%s", want, why)
 		}
 	}
+	if BudgetRefusal(checkers, 500, files, 12, math.Inf(1)) != "" {
+		t.Error("with no cost cap (the default) a big push's cost is paid, not refused")
+	}
+	if strings.Contains(BudgetRefusal(checkers, 0.9, files, 1, math.Inf(1)), "$+Inf") {
+		t.Error("no cost cap is not named as a limit")
+	}
 	if BudgetRefusal(checkers, 5, files, 12, 4) == "" {
-		t.Error("over the money budget is refused")
+		t.Error("over a configured money budget is refused")
 	}
 }
 
@@ -323,7 +330,7 @@ func TestVerdictKey(t *testing.T) {
 func TestResolveDefaults(t *testing.T) {
 	home, top, abs := t.TempDir(), t.TempDir(), t.TempDir()
 	s := Resolve(nil, home, top, []string{".claude/skills", abs})
-	if s.Enabled || s.CheckerModel != "sonnet" || s.ParentModel != "opus" || s.MaxCheckers != 12 || s.MaxUSD != 4 || s.Concurrency != 6 {
+	if s.Enabled || s.CheckerModel != "sonnet" || s.ParentModel != "opus" || s.MaxCheckers != 12 || !math.IsInf(s.MaxUSD, 1) || s.MergeUnderLines != math.MaxInt || s.Concurrency != 6 {
 		t.Errorf("defaults = %+v", s)
 	}
 	want := []string{filepath.Join(top, ".claude/skills"), abs, filepath.Join(home, ".claude", "skills")}
@@ -358,5 +365,28 @@ func TestPlanChangedText(t *testing.T) {
 	text := PlanChangedText("@@ -1 +1,2 @@\n Keep `services/x/a.ts`.\n+Only words.\n")
 	if got := m.SkillsOf("docs/plans/p.md", text); !reflect.DeepEqual(got, []string{"plans"}) {
 		t.Errorf("a plan's skills come from the lines a push changes, never the rest of the plan: %v", got)
+	}
+}
+
+func TestOneReviewerPerStandard(t *testing.T) {
+	split := map[string]SkillSplit{"go": AspectsOf("go", goSkill), "web": AspectsOf("web", goSkill)}
+	files := []File{{Path: "a.go", Skills: []string{"go"}}, {Path: "w.ts", Skills: []string{"web"}}}
+	in := CheckerInput{Groups: [][]File{files}, Split: split, IsPlan: func(string) bool { return false },
+		MergeUnder: DefaultMergeUnderLines, LinesOf: func(string) int { return 100000 }}
+	checkers, naive := BuildCheckers(in)
+	if len(checkers) != 2 || naive != 4 {
+		t.Fatalf("one reviewer per standard, however many lines its files change: %d (naive %d)", len(checkers), naive)
+	}
+	for _, c := range checkers {
+		if c.Aspect.Name != c.Skill+": all 2 aspects" || len(c.Files) != 1 || c.Files[0].Skills[0] != c.Skill {
+			t.Errorf("a reviewer holds all its aspects and only its standard's files: %+v", c)
+		}
+	}
+	// a long plan gets one reviewer per standard too
+	in.Groups = [][]File{{{Path: "plan.md", Skills: []string{"go", "web"}}}}
+	in.IsPlan = func(string) bool { return true }
+	in.PlanSkills = map[string]bool{"go": true, "web": true}
+	if plan, _ := BuildCheckers(in); len(plan) != 2 {
+		t.Errorf("a long plan: one reviewer per standard, got %d", len(plan))
 	}
 }

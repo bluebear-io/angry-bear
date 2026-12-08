@@ -194,8 +194,18 @@ func TestHookBudgetRefusal(t *testing.T) {
 		files["a.go"] += "// line\n"
 	}
 	r.commit("big", files)
+	// by default a big push of one standard is one reviewer, never refused
+	big := &hookEnv{s: testSettings(t)}
+	if d := big.push(r, "s"); !strings.Contains(d.Message, "started checking this push (1 files the branch adds, 1 checkers") {
+		t.Fatalf("the hook judges a big push of one standard with one reviewer: %+v", d)
+	}
+	if j := big.job(t); len(j.Checkers) != 1 || j.Checkers[0].Aspect.Name != "go: all 2 aspects" {
+		t.Errorf("one reviewer holding all its aspects: %+v", j.Checkers)
+	}
+	// per-aspect splitting, when configured, still meets the checker limit
 	h := &hookEnv{s: testSettings(t)}
 	h.s.MaxCheckers = 1
+	h.s.MergeUnderLines = 200
 	d := h.push(r, "s")
 	if !d.Deny || !strings.Contains(d.Message, "too big for one push") || len(h.started) != 0 {
 		t.Errorf("over the budget: refused, nothing started: %+v", d)

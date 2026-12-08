@@ -74,15 +74,16 @@ that has its own text. A `## Principles` part goes to the parent judge, not to
 a checker.
 
 For each group of files (groups keep the diff each checker reads under
-`max_diff_bytes`), every skill a file falls under gets:
-
-- one checker holding all its aspects, when its files change at most
-  `merge_under_lines` lines; or
-- one checker per aspect.
+`max_diff_bytes`), every skill a file falls under gets **one reviewer**,
+holding all its aspects and only that skill's files, whatever their size. A
+repository that wants per-aspect splitting sets `merge_under_lines`: a skill
+whose files change more lines is then one checker per aspect.
 
 The estimate is the logged average cost per checker (a merged checker at 1.5×)
-plus a parent. A push over `max_checkers` or `max_usd` is refused, listing the
-files by skill and how to split the work. The run itself stops when the
+plus a parent. There is no cost cap by default: a big push's cost is paid and
+logged. A push over `max_checkers` (12, which one reviewer per skill rarely
+reaches), or over `max_usd` when one is set, is refused, listing the files by
+skill and how to split the work. The run itself stops when the
 checkers spend more than twice their estimate or one checker costs more than
 five times the average. The waste guard writes an error verdict and the parent
 never runs.

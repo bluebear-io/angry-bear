@@ -223,9 +223,9 @@ sets `judge.enabled` in `~/.angry-bear/config.json`. A repository's
 | `checker_model` | `"sonnet"` | Model of each checker session |
 | `parent_model` | `"opus"` | Model of the parent judge |
 | `max_checkers` | `12` | Most checkers one push may plan |
-| `max_usd` | `4` | Most one push may be estimated to cost |
+| `max_usd` | none | Cost cap per push; unset: a big push's cost is paid and logged |
 | `concurrency` | `6` | Checkers run at once |
-| `merge_under_lines` | `200` | A skill whose files change at most this many lines is one checker |
+| `merge_under_lines` | none | Set it to split a skill whose files change more lines into one checker per aspect; unset: one reviewer per skill |
 | `max_diff_bytes` | `1500000` | Most diff one checker reads; a larger file is refused |
 | `timeout_minutes` | `15` | Bound of one session and of the lock |
 | `severity_policy` | built in | Replaces the text that says what blocks and what warns |

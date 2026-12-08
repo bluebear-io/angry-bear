@@ -301,9 +301,10 @@ On every `git push` the agent makes, the judge:
 1. maps the pushed files to skills (your `Edit` / `Write` rules, or
    `judge.skill_map`); a plan file gets only the skills of the paths named in
    the lines the push changes in it;
-2. plans the fewest checker sessions, one per skill aspect (`###` section) or
-   one per skill when the diff is small, and refuses the push as "too big,
-   split it" when it would take more than 12 checkers or $4;
+2. plans one reviewer per skill, holding all its aspects and only that
+   skill's files, whatever their size, and refuses the push as "too big,
+   split it" when it would take more than 12 reviewers (there is no cost cap:
+   a big push's cost is paid and logged);
 3. runs the checkers (`sonnet`, 6 at once) and then a parent judge (`opus`)
    through your own `claude` CLI, in the background. The agent is told the
    judge started and to run the same command again;

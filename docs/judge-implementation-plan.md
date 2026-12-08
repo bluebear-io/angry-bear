@@ -8,7 +8,7 @@ hook wiring for Claude Code, tests, and docs.
 1. **Configuration** — `engine.JudgeConfig` under the `judge` key of
    `config.json`, merged global → repo like every other field. Defaults:
    `checker_model: sonnet`, `parent_model: opus`, `max_checkers: 12`,
-   `max_usd: 4`, `concurrency: 6`, `merge_under_lines: 200`,
+   no cost cap, `concurrency: 6`, one reviewer per skill (no `merge_under_lines`),
    `max_diff_bytes: 1500000`, `timeout_minutes: 15`,
    `state_dir: ~/.angry-bear/judge`.
 2. **Core (`internal/judge`)**, agent-agnostic:

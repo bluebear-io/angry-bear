@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -234,9 +235,13 @@ func BudgetRefusal(checkers []Checker, estUSD float64, files []File, maxCheckers
 	for i, s := range skills {
 		by[i] = fmt.Sprintf("%s ×%d", s, counts[s])
 	}
-	return fmt.Sprintf(`Commit judge: this task is too big for one push. Judging it would take %d checkers (%s), about $%.2f; one push may take at most %d checkers and $%g. Not judged, not pushed.
+	limit := fmt.Sprintf("%d checkers", maxCheckers)
+	if !math.IsInf(maxUSD, 1) {
+		limit += fmt.Sprintf(" and $%g", maxUSD)
+	}
+	return fmt.Sprintf(`Commit judge: this task is too big for one push. Judging it would take %d checkers (%s), about $%.2f; one push may take at most %s. Not judged, not pushed.
 The files, by the skills they fall under:
 %s
 Split the work into smaller tasks, each its own push: by area (one folder or service at a time) or by skill (the files of one line above together), keeping each task small enough to review on its own.`,
-		len(checkers), strings.Join(by, ", "), estUSD, maxCheckers, maxUSD, strings.Join(lines, "\n"))
+		len(checkers), strings.Join(by, ", "), estUSD, limit, strings.Join(lines, "\n"))
 }

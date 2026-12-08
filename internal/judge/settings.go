@@ -8,6 +8,7 @@
 package judge
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,12 +18,13 @@ import (
 
 // Defaults of the judge's settings.
 const (
-	DefaultCheckerModel    = "sonnet"
-	DefaultParentModel     = "opus"
-	DefaultMaxCheckers     = 12
-	DefaultMaxUSD          = 4.0
+	DefaultCheckerModel = "sonnet"
+	DefaultParentModel  = "opus"
+	DefaultMaxCheckers  = 12
+	// DefaultMergeUnderLines: a skill is one reviewer holding all its aspects
+	// whatever its files' size (no per-aspect splitting).
+	DefaultMergeUnderLines = math.MaxInt
 	DefaultConcurrency     = 6
-	DefaultMergeUnderLines = 200
 	DefaultMaxDiffBytes    = 1_500_000
 	DefaultTimeoutMinutes  = 15
 	// DefaultCheckerUSD and DefaultParentUSD are what a session is assumed to
@@ -74,7 +76,7 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		CheckerModel:    orString(c.CheckerModel, DefaultCheckerModel),
 		ParentModel:     orString(c.ParentModel, DefaultParentModel),
 		MaxCheckers:     orInt(c.MaxCheckers, DefaultMaxCheckers),
-		MaxUSD:          DefaultMaxUSD,
+		MaxUSD:          math.Inf(1), // no cost cap: a big push's cost is paid and logged
 		Concurrency:     orInt(c.Concurrency, DefaultConcurrency),
 		MergeUnderLines: orInt(c.MergeUnderLines, DefaultMergeUnderLines),
 		MaxDiffBytes:    orInt(c.MaxDiffBytes, DefaultMaxDiffBytes),

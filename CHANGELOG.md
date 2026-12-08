@@ -12,6 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Commit judge (`angry-bear judge enable|disable|status|plan`): reviews each
   `git push` by an AI agent against the skills that cover its files, with lean
   checker sessions and a parent judge through the `claude` CLI; budget and
-  waste guard, evidence-only blocks, follow-up rounds on the fix's delta,
+  waste guard, one reviewer per skill (no cost cap by default), evidence-only blocks, follow-up rounds on the fix's delta,
   verdict cache, background run, and the `Port-of` shortcut. Off by default;
   configured under `judge` in `config.json`.

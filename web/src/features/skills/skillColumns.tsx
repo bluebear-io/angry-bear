@@ -26,13 +26,15 @@ export const SKILL_COLUMNS: ColumnSpec<SkillRow>[] = [
     header: 'Skill',
     width: 'lg',
     render: (row) => (
-      <Link
-        to="/skills/$name"
-        params={{ name: row.name }}
-        className="text-primary block truncate text-sm font-medium hover:underline"
-      >
-        {row.name}
-      </Link>
+      <TruncationTooltipCell content={row.name} asChild>
+        <Link
+          to="/skills/$name"
+          params={{ name: row.name }}
+          className="text-primary text-sm font-medium hover:underline"
+        >
+          {row.name}
+        </Link>
+      </TruncationTooltipCell>
     ),
   },
   {

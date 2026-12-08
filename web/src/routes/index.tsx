@@ -1,6 +1,4 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Heading } from '@components/base/Heading'
+import { OverviewController } from '@features/overview/OverviewController'
 
-export const Route = createFileRoute('/')({
-  component: () => <Heading variant="h2">Runs</Heading>,
-})
+export const Route = createFileRoute('/')({ component: OverviewController })

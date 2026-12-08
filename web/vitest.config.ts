@@ -15,6 +15,7 @@ export default defineConfig({
       '@shared': path.resolve(__dirname, 'src/shared'),
       '@routes': path.resolve(__dirname, 'src/routes'),
       '@shadcn': path.resolve(__dirname, 'src/libs/shadcn'),
+      '@test': path.resolve(__dirname, 'src/test'),
     },
   },
   test: {

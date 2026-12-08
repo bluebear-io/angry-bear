@@ -97,6 +97,10 @@ func runConsole(cmd *cobra.Command, args []string) error {
 	}
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
+	// Open streams only end when the console server closes, so Shutdown would
+	// otherwise wait on them until its timeout.
+	httpSrv.RegisterOnShutdown(func() { _ = srv.Close() })
+
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

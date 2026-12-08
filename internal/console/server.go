@@ -37,6 +37,7 @@ type Options struct {
 type Server struct {
 	opts  Options
 	proxy *httputil.ReverseProxy
+	hosts map[string]bool
 
 	mu  sync.RWMutex
 	cur *workspace.Project
@@ -54,7 +55,11 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading project: %w", err)
 	}
-	s := &Server{opts: opts, cur: p}
+	hosts, err := allowedHosts(opts.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("console: invalid Origin %q", opts.Origin)
+	}
+	s := &Server{opts: opts, cur: p, hosts: hosts}
 	if opts.DevProxy != "" {
 		target, err := url.Parse(opts.DevProxy)
 		if err != nil || target.Host == "" {

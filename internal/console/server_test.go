@@ -35,6 +35,7 @@ func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string, string) {
 func do(t *testing.T, s *Server, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1:4321"
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -198,5 +199,20 @@ func TestAngerCountsRecentBlocksOfThisProject(t *testing.T) {
 	rec := do(t, s, "GET", "/api/anger", "", nil)
 	if !strings.Contains(rec.Body.String(), `"score":1`) {
 		t.Fatalf("anger = %s", rec.Body)
+	}
+}
+
+func TestRejectsForeignHost(t *testing.T) {
+	s, _, _ := newTestServer(t, fstest.MapFS{"index.html": {Data: []byte("x")}})
+	for path, want := range map[string]int{"/api/events": 200, "/": 200} {
+		for host, code := range map[string]int{"127.0.0.1:4321": want, "localhost:4321": want, "evil.example:4321": 403, "127.0.0.1:9999": 403} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Host = host
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+			if rec.Code != code {
+				t.Errorf("GET %s Host %s = %d, want %d", path, host, rec.Code, code)
+			}
+		}
 	}
 }

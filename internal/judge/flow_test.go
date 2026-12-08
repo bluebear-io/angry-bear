@@ -15,19 +15,19 @@ import (
 func TestStoreRefusalsAndWarnings(t *testing.T) {
 	st := NewStore(t.TempDir())
 	v := []Violation{{File: "a.go", Severity: "block", Evidence: "e"}}
-	if err := st.RememberRefusal("s1", "/r", "abc", v); err != nil {
+	if err := st.RememberRefusal("s1", "/r", "feat", "abc", v); err != nil {
 		t.Fatal(err)
 	}
-	if r := st.Refusal("s1", "/r"); r == nil || r.Tree != "abc" || len(r.Violations) != 1 {
+	if r := st.Refusal("s1", "/r", "feat"); r == nil || r.Tree != "abc" || len(r.Violations) != 1 {
 		t.Errorf("refusal = %+v", r)
 	}
-	if st.Refusal("s2", "/r") != nil || st.Refusal("s1", "/other") != nil {
-		t.Error("another session's or repository's refusal is not this one")
+	if st.Refusal("s2", "/r", "feat") != nil || st.Refusal("s1", "/other", "feat") != nil || st.Refusal("s1", "/r", "other") != nil {
+		t.Error("another session's, repository's or branch's refusal is not this one")
 	}
 	if err := st.Settle("s1", "/r", "feat", "def", nil, "c", "k"); err != nil {
 		t.Fatal(err)
 	}
-	if st.Refusal("s1", "/r") != nil {
+	if st.Refusal("s1", "/r", "feat") != nil {
 		t.Error("a pass forgets the refusal")
 	}
 	if j := st.Judged("/r", "feat"); j == nil || j.Head != "def" || !st.JudgedPass("/r", "def") {
@@ -39,7 +39,7 @@ func TestStoreRefusalsAndWarnings(t *testing.T) {
 	if err := st.Settle("s1", "/r", "feat", "ghi", v, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if st.Refusal("s1", "/r") == nil || st.JudgedPass("/r", "ghi") {
+	if st.Refusal("s1", "/r", "feat") == nil || st.JudgedPass("/r", "ghi") {
 		t.Error("a block remembers the refusal and its open violations")
 	}
 	if err := st.KeepWarnings("s1", "/r", v); err != nil {
@@ -97,9 +97,11 @@ func newJob(t *testing.T, checkers int) (*Job, *Store) {
 		j.Checkers = append(j.Checkers, Checker{Skill: "go", Aspect: Aspect{Name: "go: " + string(rune('a'+i))}, Files: []File{{Path: "a.go"}}})
 	}
 	j.EstUSD = EstimateUSD(j.Checkers, Costs{Checker: 0.2, Parent: 0.4})
-	if err := os.WriteFile(j.LockFile, []byte("1"), 0o644); err != nil {
+	tok, err := takeLock(j.LockFile, time.Hour)
+	if err != nil {
 		t.Fatal(err)
 	}
+	j.LockToken = tok
 	return j, st
 }
 
@@ -217,6 +219,15 @@ func TestRunJobWasteGuard(t *testing.T) {
 			t.Errorf("verdict = %+v", v)
 		}
 	})
+}
+
+func TestRunJobReleasesOnlyItsOwnLock(t *testing.T) {
+	j, st := newJob(t, 1)
+	j.LockToken = "an-earlier-run"
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult { return SessionResult{Text: passJSON} }}, st)
+	if _, err := os.Stat(j.LockFile); err != nil {
+		t.Error("a run whose lock was taken over leaves the new holder's lock")
+	}
 }
 
 func TestRunJobFile(t *testing.T) {

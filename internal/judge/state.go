@@ -92,35 +92,36 @@ func (s *Store) JudgedPass(top, head string) bool {
 	return false
 }
 
-// Refusal is a remembered refusal of a session's work in a repository.
+// Refusal is a remembered refusal of a session's work on a branch of a
+// repository.
 type Refusal struct {
 	At         int64       `json:"at"`
 	Tree       string      `json:"tree"`
 	Violations []Violation `json:"violations"`
 }
 
-func refusalName(session, top string) string {
-	return "last-fail-" + safe(session) + "-" + safe(top) + ".json"
+func refusalName(session, top, branch string) string {
+	return "last-fail-" + safe(session) + "-" + safe(top) + "-" + safe(branch) + ".json"
 }
 
 // RememberRefusal records a refusal and the HEAD it judged (tree).
-func (s *Store) RememberRefusal(session, top, tree string, violations []Violation) error {
-	return s.writeJSON(refusalName(session, top), Refusal{At: s.Now().UnixMilli(), Tree: tree, Violations: violations})
+func (s *Store) RememberRefusal(session, top, branch, tree string, violations []Violation) error {
+	return s.writeJSON(refusalName(session, top, branch), Refusal{At: s.Now().UnixMilli(), Tree: tree, Violations: violations})
 }
 
 // Refusal returns the remembered refusal, or nil. It holds until the work
 // passes, however long the fix takes.
-func (s *Store) Refusal(session, top string) *Refusal {
+func (s *Store) Refusal(session, top, branch string) *Refusal {
 	var r Refusal
-	if !s.readJSON(refusalName(session, top), &r) {
+	if !s.readJSON(refusalName(session, top, branch), &r) {
 		return nil
 	}
 	return &r
 }
 
 // ForgetRefusal removes the remembered refusal.
-func (s *Store) ForgetRefusal(session, top string) {
-	os.Remove(s.path(refusalName(session, top)))
+func (s *Store) ForgetRefusal(session, top, branch string) {
+	os.Remove(s.path(refusalName(session, top, branch)))
 }
 
 // LastVerdict says which verdict last answered a session's change.
@@ -158,9 +159,9 @@ func (s *Store) Settle(session, top, branch, tree string, blocks []Violation, co
 		}
 	}
 	if len(blocks) > 0 {
-		return s.RememberRefusal(session, top, tree, blocks)
+		return s.RememberRefusal(session, top, branch, tree, blocks)
 	}
-	s.ForgetRefusal(session, top)
+	s.ForgetRefusal(session, top, branch)
 	return nil
 }
 
@@ -194,8 +195,8 @@ type FollowUp struct {
 // PlanFollowUp returns the follow-up of a remembered refusal, its delta (the
 // refused HEAD to head, over paths) written; nil without a refusal. A delta
 // git cannot make is a first run, its error returned for the log.
-func (s *Store) PlanFollowUp(session, top string, paths []string, key, head string) (*FollowUp, string) {
-	r := s.Refusal(session, top)
+func (s *Store) PlanFollowUp(session, top, branch string, paths []string, key, head string) (*FollowUp, string) {
+	r := s.Refusal(session, top, branch)
 	if r == nil {
 		return nil, ""
 	}

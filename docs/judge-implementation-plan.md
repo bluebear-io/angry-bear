@@ -47,6 +47,18 @@ hook wiring for Claude Code, tests, and docs.
 | Cache and lock | tests: a cached verdict answers; a held lock says "still checking" |
 | Port-of | a test: an identical port of a merged change is allowed unjudged |
 
+## Review fixes (PR #41)
+
+| Fix | Test |
+|-----|------|
+| A refusal holds while the refused HEAD is still on the branch, whatever the next commit touches (an empty commit, only unjudged files) | `TestHookRefusalHoldsWhateverTheNextCommitTouches` |
+| Port-of trusts only a pass the judge recorded in its store, never the source's origin/main (a local ref anyone can set; `ls-remote` would still trust merges the judge never saw) | `TestHookPortOf` |
+| Only a tags-only push is skipped; git called by path (`/usr/bin/git`, `git.exe`) is matched; `--all`, `--branches` and `--mirror` are refused | `TestIsPush`, `TestPushTarget` |
+| The lock lives for the whole job ((waves + 1) x the session timeout) and holds a token: a run releases only its own lock | `TestJobTimeout`, `TestLockToken`, `TestHookLockOutlivesOneSession`, `TestRunJobReleasesOnlyItsOwnLock` |
+| Refusals are keyed by session, repository and branch | `TestStoreRefusalsAndWarnings`, `TestHookRefusalIsTheBranchs` |
+| A settings load error blocks the push with the error | `TestHookConfigErrorBlocks` |
+| Push option values (`-o`, `--push-option`, `--repo`, `--receive-pack`, `--exec`) are never read as the remote or a branch | `TestPushTarget` |
+
 ## Follow-ups (not in this PR)
 
 - A Cursor runner and hook wiring (the core is agent-agnostic).

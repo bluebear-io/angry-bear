@@ -40,8 +40,8 @@ func PortTrailers(top, base, head string) ([]PortTrailer, error) {
 type PortSource struct{ Top, Base, Head, Label string }
 
 // PortOf returns the source a push's Port-of trailer names, checked to have
-// passed the judge: merged into its origin/main or origin/master, or recorded
-// as passed in the store. It returns nil, nil when there is no trailer.
+// passed the judge: recorded as a passed push in the store. It returns nil,
+// nil when there is no trailer.
 func PortOf(top string, ch *Change, store *Store) (*PortSource, error) {
 	trailers, err := PortTrailers(top, ch.Base, ch.Head)
 	if err != nil {
@@ -67,17 +67,11 @@ func PortOf(top string, ch *Change, store *Store) (*PortSource, error) {
 	if base == "" || head == "" {
 		return nil, fmt.Errorf("the Port-of range %s..%s cannot be read in %s (git fetch there first)", t.Base, t.Head, srcTop)
 	}
-	merged := false
-	for _, r := range []string{"origin/main", "origin/master"} {
-		if _, ok := git(srcTop, "rev-parse", "-q", "--verify", r); !ok {
-			continue
-		}
-		if _, ok := git(srcTop, "merge-base", "--is-ancestor", head, r); ok {
-			merged = true
-		}
-	}
-	if !merged && !store.JudgedPass(srcTop, head) {
-		return nil, fmt.Errorf("the Port-of source %s has not passed the judge: it is not merged into origin/main or origin/master and the judge records no passed push of it. Port a merged change", label)
+	// Only a pass the judge recorded counts: the source's origin/main is a
+	// local ref anyone can set (git update-ref), and asking the remote
+	// (git ls-remote) would still trust a merge the judge never saw.
+	if !store.JudgedPass(srcTop, head) {
+		return nil, fmt.Errorf("the Port-of source %s has not passed the judge: the judge records no passed push of it. Push the source through the judge first, then port it", label)
 	}
 	return &PortSource{Top: srcTop, Base: base, Head: head, Label: label}, nil
 }

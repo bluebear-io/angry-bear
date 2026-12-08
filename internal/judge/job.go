@@ -44,6 +44,7 @@ type Job struct {
 	ReadDirs    []string    `json:"read_dirs,omitempty"`
 	VerdictFile string      `json:"verdict_file"`
 	LockFile    string      `json:"lock_file"`
+	LockToken   string      `json:"lock_token"`
 	FollowUp    *FollowUp   `json:"follow_up,omitempty"`
 	DeltaError  string      `json:"delta_error,omitempty"`
 	EstUSD      float64     `json:"est_usd"`
@@ -112,7 +113,7 @@ func truncate(s string, n int) string {
 // they spend more than WasteFactor times their estimate, or one costs more
 // than OneCheckerWasteFactor times the average.
 func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
-	defer os.Remove(j.LockFile)
+	defer releaseLock(j.LockFile, j.LockToken)
 	write := func(v Verdict) {
 		data, err := json.Marshal(v)
 		if err == nil {

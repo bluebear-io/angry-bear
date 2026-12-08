@@ -2,11 +2,13 @@ package judge
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
 )
@@ -173,6 +175,70 @@ func TestHookRefusalAndFollowUp(t *testing.T) {
 	}
 }
 
+func TestHookRefusalHoldsWhateverTheNextCommitTouches(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return err }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s1")
+	h.answer(t, blockJSON)
+	h.push(r, "s1")
+	r.commit("docs", map[string]string{"README.md": "more\n"})
+	if d := h.push(r, "s1"); !d.Deny || !strings.Contains(d.Message, "FAIL") {
+		t.Errorf("a commit of unjudged files leaves the refusal open: %+v", d)
+	}
+	runGit(t, r.dir, "commit", "-q", "--allow-empty", "-m", "empty")
+	if d := h.push(r, "s1"); !d.Deny || !strings.Contains(d.Message, "FAIL") {
+		t.Errorf("an empty commit leaves the refusal open: %+v", d)
+	}
+	if len(h.started) != 1 {
+		t.Errorf("nothing new is judged: %d runs", len(h.started))
+	}
+}
+
+func TestHookRefusalIsTheBranchs(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return err }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s1")
+	h.answer(t, blockJSON)
+	h.push(r, "s1")
+	runGit(t, r.dir, "checkout", "-q", "-b", "other", "main")
+	r.commit("other", map[string]string{"b.go": "package b\n"})
+	d := Hook(Input{Session: "s1", Command: "git push -u origin other", Cwd: r.dir}, h.env())
+	if !strings.Contains(d.Message, "started checking") {
+		t.Fatalf("the other branch is judged: %+v", d)
+	}
+	if j := h.job(t); j.FollowUp != nil {
+		t.Errorf("another branch is no follow-up of feat's refusal: %+v", j.FollowUp)
+	}
+}
+
+func TestHookLockOutlivesOneSession(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s1")
+	old := time.Now().Add(-20 * time.Minute)
+	if err := os.Chtimes(h.job(t).LockFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if d := h.push(r, "s1"); !strings.Contains(d.Message, "still checking") || len(h.started) != 1 {
+		t.Errorf("a job past one session's timeout but within its own is still running: %+v", d)
+	}
+}
+
+func TestHookConfigErrorBlocks(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	env := Env{Load: func(string) (Settings, []engine.MatchedRule, error) {
+		return Settings{}, nil, errors.New("config.json: bad json")
+	}, Start: func(string) error { return nil }}
+	d := Hook(Input{Command: "git push", Cwd: r.dir}, env)
+	if !d.Deny || !strings.Contains(d.Message, "bad json") {
+		t.Errorf("a config the judge cannot read blocks with its error: %+v", d)
+	}
+}
+
 func TestHookErrorVerdict(t *testing.T) {
 	r := newRepo(t)
 	r.commit("code", map[string]string{"a.go": "package a\n"})
@@ -271,8 +337,14 @@ func TestHookPortOf(t *testing.T) {
 		t.Fatalf("a port of an unmerged, unjudged change is refused: %+v", d)
 	}
 	runGit(t, src.dir, "update-ref", "refs/remotes/origin/main", head)
+	if d := Hook(Input{Command: "git push", Cwd: dst.dir}, h.env()); !d.Deny || !strings.Contains(d.Message, "has not passed the judge") {
+		t.Fatalf("a source's local origin/main, which anyone can set, proves nothing: %+v", d)
+	}
+	if err := NewStore(h.s.StateDir).RememberJudged(src.dir, "feat", head, nil); err != nil {
+		t.Fatal(err)
+	}
 	if d := Hook(Input{Command: "git push", Cwd: dst.dir}, h.env()); d.Deny || len(h.started) != 0 {
-		t.Errorf("an identical port of a merged change runs with no judge: %+v", d)
+		t.Errorf("an identical port of a change the judge passed runs with no judge: %+v", d)
 	}
 
 	extra := newRepo(t)

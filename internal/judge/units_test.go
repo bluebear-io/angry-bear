@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
 )
@@ -25,6 +26,11 @@ func TestIsPush(t *testing.T) {
 		{"git push --delete origin x", false},
 		{"git push -d origin x", false},
 		{"git push --tags", false},
+		{"git push origin --tags", false},
+		{"git push origin feat --tags", true},
+		{"/usr/bin/git push origin feat", true},
+		{`"C:/Program Files/Git/cmd/git.exe" push`, true},
+		{"git push -o ci.skip origin feat", true},
 		{"git commit -m push", false},
 		{"echo hi", false},
 	}
@@ -40,6 +46,20 @@ func TestPushTarget(t *testing.T) {
 		if why := PushTarget(ok, "feat"); why != "" {
 			t.Errorf("PushTarget(%q) refused: %s", ok, why)
 		}
+	}
+	for _, ok := range []string{"git push -o ci.skip origin feat", "git push --push-option ci.skip origin feat", "git push --repo origin feat",
+		"git push --receive-pack /x/git-receive-pack origin feat", "git push --exec /x/rp origin", "git push origin feat --tags"} {
+		if why := PushTarget(ok, "feat"); why != "" {
+			t.Errorf("PushTarget(%q) refused: an option's value is no remote or branch: %s", ok, why)
+		}
+	}
+	for _, all := range []string{"git push --all", "git push --all origin", "git push --mirror origin", "git push --branches origin"} {
+		if why := PushTarget(all, "feat"); !strings.Contains(why, "every branch") {
+			t.Errorf("PushTarget(%q) does not refuse a push of every branch: %q", all, why)
+		}
+	}
+	if why := PushTarget("git push --repo origin main", "feat"); !strings.Contains(why, "names main") {
+		t.Errorf("with --repo every word is a branch: %q", why)
 	}
 	why := PushTarget("git push origin main", "feat")
 	if !strings.Contains(why, "names main") || !strings.Contains(why, "(feat)") {
@@ -67,6 +87,55 @@ func TestCommandDir(t *testing.T) {
 }
 
 const twoFileDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n-old  \n+new\n+more\ndiff --git a/b.bin b/b.bin\nBinary files differ\n"
+
+func TestJobTimeout(t *testing.T) {
+	tests := []struct {
+		checkers, concurrency int
+		want                  time.Duration
+	}{
+		{12, 6, 3 * 15 * time.Minute},
+		{13, 6, 4 * 15 * time.Minute},
+		{1, 6, 2 * 15 * time.Minute},
+		{12, 0, 3 * 15 * time.Minute},
+	}
+	for _, tt := range tests {
+		if got := JobTimeout(tt.checkers, tt.concurrency, 15*time.Minute); got != tt.want {
+			t.Errorf("JobTimeout(%d, %d) = %v, want %v", tt.checkers, tt.concurrency, got, tt.want)
+		}
+	}
+}
+
+func TestLockToken(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "lock")
+	tok, err := takeLock(f, time.Hour)
+	if err != nil || tok == "" {
+		t.Fatalf("takeLock: %q %v", tok, err)
+	}
+	if _, err := takeLock(f, time.Hour); err == nil {
+		t.Error("a live lock is not taken twice")
+	}
+	old := time.Now().Add(-30 * time.Minute)
+	if err := os.Chtimes(f, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := takeLock(f, time.Hour); err == nil {
+		t.Error("a lock is alive until its own expiry, however old its file")
+	}
+	releaseLock(f, "someone-else")
+	if _, err := os.Stat(f); err != nil {
+		t.Error("another holder's token does not release the lock")
+	}
+	releaseLock(f, tok)
+	if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Error("the holder's token releases the lock")
+	}
+	if _, err := takeLock(f, -time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if tok2, err := takeLock(f, time.Hour); err != nil || tok2 == "" {
+		t.Errorf("an expired lock is taken over: %v", err)
+	}
+}
 
 func TestDiffByFileAndChangedLines(t *testing.T) {
 	parts := DiffByFile(twoFileDiff)

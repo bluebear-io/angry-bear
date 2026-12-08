@@ -39,12 +39,53 @@ func lines(s string) []string {
 	return out
 }
 
-// pushRe matches `git push` as its own git command, git's global options
-// (-C <dir>, -c <k>=<v>, --no-pager…) allowed before it. Group 1 is the rest
-// of the push command up to the next shell separator.
-var pushRe = regexp.MustCompile(`(?:^|[;&|(]\s*|\s)git\s+(?:(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?)\s+)*push\b([^;&|]*)`)
+// pushRe matches `git push` as its own git command, git called by name or by
+// path (/usr/bin/git, git.exe), git's global options (-C <dir>, -c <k>=<v>,
+// --no-pager…) allowed before it. Group 1 is the rest of the push command up
+// to the next shell separator.
+var pushRe = regexp.MustCompile(`(?:^|[;&|(]\s*|\s)(?:"[^"]*[/\\]|'[^']*[/\\]|[^\s;&|()"']*[/\\])?git(?:\.exe)?["']?\s+(?:(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?)\s+)*push\b([^;&|]*)`)
 
-var skipPushRe = regexp.MustCompile(`(?:^|\s)(?:--delete|-d|--tags)(?:\s|$)`)
+// valueOpts are the push options whose value is the next word.
+var valueOpts = map[string]bool{
+	"-o": true, "--push-option": true, "--repo": true, "--receive-pack": true, "--exec": true,
+}
+
+// pushArgs is what a push command names: its remote and refspecs, and its
+// flags (each without its value).
+type pushArgs struct {
+	refspecs []string
+	flags    map[string]bool
+}
+
+func parsePush(rest string) pushArgs {
+	a := pushArgs{flags: map[string]bool{}}
+	var words []string
+	repo := false
+	fields := strings.Fields(rest)
+	for i := 0; i < len(fields); i++ {
+		w := fields[i]
+		if !strings.HasPrefix(w, "-") || w == "-" {
+			words = append(words, w)
+			continue
+		}
+		name := w
+		if k := strings.Index(w, "="); k > 0 {
+			name = w[:k]
+		}
+		a.flags[name] = true
+		if name == "--repo" {
+			repo = true
+		}
+		if valueOpts[w] {
+			i++
+		}
+	}
+	if !repo && len(words) > 0 {
+		words = words[1:]
+	}
+	a.refspecs = words
+	return a
+}
 
 // IsPush reports whether command runs a `git push` the judge judges: not
 // `git stash push`, not a delete, not a push of tags alone.
@@ -53,7 +94,11 @@ func IsPush(command string) bool {
 	if m == nil {
 		return false
 	}
-	return !skipPushRe.MatchString(m[1])
+	a := parsePush(m[1])
+	if a.flags["--delete"] || a.flags["-d"] {
+		return false
+	}
+	return !(a.flags["--tags"] && len(a.refspecs) == 0)
 }
 
 // PushTarget returns "" when the push in command sends only the checked-out
@@ -63,21 +108,18 @@ func PushTarget(command, branch string) string {
 	if m == nil {
 		return ""
 	}
-	var words []string
-	for _, w := range strings.Fields(m[1]) {
-		if !strings.HasPrefix(w, "-") {
-			words = append(words, w)
+	a := parsePush(m[1])
+	for _, f := range []string{"--all", "--branches", "--mirror"} {
+		if a.flags[f] {
+			return fmt.Sprintf("Commit judge: %s pushes every branch, and the judge judges one: push the checked-out branch (%s) alone, then each other branch checked out.", f, branch)
 		}
-	}
-	if len(words) < 2 {
-		return ""
 	}
 	own := map[string]bool{
 		branch: true, "HEAD": true, "HEAD:" + branch: true, branch + ":" + branch: true,
 		"refs/heads/" + branch: true, "HEAD:refs/heads/" + branch: true,
 	}
 	var other []string
-	for _, r := range words[1:] {
+	for _, r := range a.refspecs {
 		if !own[strings.TrimPrefix(r, "+")] {
 			other = append(other, r)
 		}

@@ -1,6 +1,8 @@
 package judge
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,7 +56,10 @@ func Hook(in Input, env Env) Decision {
 		return allow()
 	}
 	s, rules, err := env.Load(top)
-	if err != nil || !s.Enabled {
+	if err != nil {
+		return denyf("Commit judge: cannot read the judge's settings: %v. Fix them, or turn the judge off, then push again.", err)
+	}
+	if !s.Enabled {
 		return allow()
 	}
 	store := NewStore(s.StateDir)
@@ -105,6 +110,11 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 	}
 	files := PushFiles(top, m, ch.Base, ch.Head, ch.Files)
 	if len(files) == 0 {
+		// The refused code is still on the branch (its HEAD is an ancestor):
+		// a commit of only unjudged files fixes nothing.
+		if refusedOpen && ch.SinceJudged {
+			return deny(RefusalMessage(judged.OpenViolations))
+		}
 		return allow()
 	}
 	var ported *Ported
@@ -277,7 +287,7 @@ func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, cos
 }
 
 func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, s Settings, store *Store, env Env) Decision {
-	refusal := store.Refusal(session, top)
+	refusal := store.Refusal(session, top, ch.Branch)
 	last := store.LastVerdict(session, top)
 	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, nil)
 	key := contentKey
@@ -313,8 +323,8 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 		}
 		return denyf("Commit judge: the judge gave no readable verdict (%s; see %s). Run the same command again to judge it again.", msg, s.LogFile())
 	}
-	if info, err := os.Stat(lockFile); err == nil && time.Since(info.ModTime()) < s.Timeout {
-		return denyf("Commit judge: still checking this push against the skills (started %d s ago). Run the same command again in a minute.", int(time.Since(info.ModTime()).Seconds()))
+	if started, alive := lockAlive(lockFile); alive {
+		return denyf("Commit judge: still checking this push against the skills (started %d s ago). Run the same command again in a minute.", int(time.Since(started).Seconds()))
 	}
 	planLog := map[string]any{"top": top, "session": session, "files": len(files), "naive": p.Naive, "planned": len(p.Checkers), "by_skill": CheckersBySkill(p.Checkers), "est_usd": p.EstUSD}
 	if why := BudgetRefusal(p.Checkers, p.EstUSD, files, s.MaxCheckers, s.MaxUSD); why != "" {
@@ -322,24 +332,30 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 		store.Log(planLog)
 		return deny(why)
 	}
-	job, err := writeJob(top, session, key, ch.Head, files, p, ported, s, store)
+	if err := ensureDir(s.StateDir); err != nil {
+		return denyf("Commit judge: creating judge state dir: %v.", err)
+	}
+	token, err := takeLock(lockFile, JobTimeout(len(p.Checkers), s.Concurrency, s.Timeout))
 	if err != nil {
+		return deny("Commit judge: still checking this push against the skills. Run the same command again in a minute.")
+	}
+	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, s, store)
+	if err != nil {
+		releaseLock(lockFile, token)
 		return denyf("Commit judge: %v; run the same command again.", err)
 	}
-	job.VerdictFile, job.LockFile = verdictFile, lockFile
+	job.VerdictFile, job.LockFile, job.LockToken = verdictFile, lockFile, token
 	jobFile := store.path("job-" + key + ".json")
 	data, err := json.Marshal(job)
 	if err == nil {
 		err = os.WriteFile(jobFile, data, 0o644)
 	}
 	if err != nil {
+		releaseLock(lockFile, token)
 		return denyf("Commit judge: writing the job: %v; run the same command again.", err)
 	}
-	if err := takeLock(lockFile, s.Timeout); err != nil {
-		return deny("Commit judge: still checking this push against the skills. Run the same command again in a minute.")
-	}
 	if err := env.Start(jobFile); err != nil {
-		os.Remove(lockFile)
+		releaseLock(lockFile, token)
 		return denyf("Commit judge: could not start the judge: %v.", err)
 	}
 	planLog["started"] = len(p.Checkers)
@@ -351,24 +367,86 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	return denyf("Commit judge: started checking this push (%d files %s, %d checkers and a parent judge) against the skills; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what, len(p.Checkers))
 }
 
-// takeLock creates the lock file; a lock older than timeout is a dead one,
-// taken over.
-func takeLock(lockFile string, timeout time.Duration) error {
-	if info, err := os.Stat(lockFile); err == nil && time.Since(info.ModTime()) >= timeout {
+// JobTimeout is how long a whole job may run: its checkers in waves of
+// concurrency, each wave up to one session's timeout, then the parent's.
+func JobTimeout(checkers, concurrency int, timeout time.Duration) time.Duration {
+	if concurrency <= 0 {
+		concurrency = DefaultConcurrency
+	}
+	waves := (checkers + concurrency - 1) / concurrency
+	return time.Duration(waves+1) * timeout
+}
+
+// lockInfo is what a lock file holds: who holds it, since when, and until
+// when it counts as alive.
+type lockInfo struct {
+	Token   string `json:"token"`
+	Started int64  `json:"started"`
+	Expires int64  `json:"expires"`
+}
+
+func readLock(lockFile string) (lockInfo, bool) {
+	var l lockInfo
+	data, err := os.ReadFile(lockFile)
+	if err != nil || json.Unmarshal(data, &l) != nil || l.Token == "" {
+		return l, false
+	}
+	return l, true
+}
+
+// lockAlive reports whether lockFile is held and not past its own expiry,
+// and when it was taken. A lock that cannot be read is held while it is
+// newer than DefaultTimeoutMinutes.
+func lockAlive(lockFile string) (time.Time, bool) {
+	info, err := os.Stat(lockFile)
+	if err != nil {
+		return time.Time{}, false
+	}
+	l, ok := readLock(lockFile)
+	if !ok {
+		return info.ModTime(), time.Since(info.ModTime()) < DefaultTimeoutMinutes*time.Minute
+	}
+	return time.UnixMilli(l.Started), time.Now().UnixMilli() < l.Expires
+}
+
+// takeLock creates the lock file, alive for ttl, and returns its token; a
+// lock past its own expiry is a dead one, taken over.
+func takeLock(lockFile string, ttl time.Duration) (string, error) {
+	if _, alive := lockAlive(lockFile); !alive {
 		os.Remove(lockFile)
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("making a lock token: %w", err)
+	}
+	now := time.Now()
+	l := lockInfo{Token: hex.EncodeToString(b), Started: now.UnixMilli(), Expires: now.Add(ttl).UnixMilli()}
+	data, err := json.Marshal(l)
+	if err != nil {
+		return "", err
 	}
 	f, err := os.OpenFile(lockFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
-	_, err = f.WriteString(fmt.Sprint(time.Now().UnixMilli()))
-	return err
+	if _, err := f.Write(data); err != nil {
+		return "", err
+	}
+	return l.Token, nil
+}
+
+// releaseLock removes lockFile only while it holds token: a run whose lock
+// was taken over leaves the new holder's.
+func releaseLock(lockFile, token string) {
+	if l, ok := readLock(lockFile); ok && token != "" && l.Token == token {
+		os.Remove(lockFile)
+	}
 }
 
 // writeJob writes each checker's diff (and delta, on a follow-up) and returns
 // the job.
-func writeJob(top, session, key, head string, files []File, p *PushPlan, ported *Ported, s Settings, store *Store) (*Job, error) {
+func writeJob(top, session, branch, key, head string, files []File, p *PushPlan, ported *Ported, s Settings, store *Store) (*Job, error) {
 	if err := ensureDir(s.StateDir); err != nil {
 		return nil, fmt.Errorf("creating judge state dir: %w", err)
 	}
@@ -399,7 +477,7 @@ func writeJob(top, session, key, head string, files []File, p *PushPlan, ported 
 			principles = append(principles, Principle{Skill: sk, Text: t})
 		}
 	}
-	fu, deltaErr := store.PlanFollowUp(session, top, filePaths(files), key, head)
+	fu, deltaErr := store.PlanFollowUp(session, top, branch, filePaths(files), key, head)
 	if fu != nil {
 		data, err := os.ReadFile(fu.DeltaFile)
 		if err != nil {

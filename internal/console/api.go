@@ -495,6 +495,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
+	err := engine.ValidateJudge(body.Judge)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	machine, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
@@ -632,7 +637,11 @@ func (s *Server) runsDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("loading global config: %w", err)
 	}
-	return filepath.Join(judge.Resolve(cfg.Judge, s.opts.Home, "", nil).StateDir, "runs"), nil
+	js, err := judge.Resolve(cfg.Judge, s.opts.Home, "", nil)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(js.StateDir, "runs"), nil
 }
 
 // runList is the recorded runs that match f with their summary, newest

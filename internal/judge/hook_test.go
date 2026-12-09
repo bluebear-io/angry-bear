@@ -524,8 +524,8 @@ func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
 	if meta.Project != "acme/widgets" {
 		t.Errorf("got run project %q, want acme/widgets", meta.Project)
 	}
-	if meta.CheckerModel != "sonnet" || meta.ParentModel != "opus" {
-		t.Errorf("got models %q and %q, want sonnet and opus", meta.CheckerModel, meta.ParentModel)
+	if meta.CheckerModel != "sonnet" || meta.ParentModel != "opus" || meta.CheckerEffort != "low" || meta.ParentEffort != "high" {
+		t.Errorf("got checker %q %q and parent %q %q, want sonnet low and opus high", meta.CheckerModel, meta.CheckerEffort, meta.ParentModel, meta.ParentEffort)
 	}
 }
 

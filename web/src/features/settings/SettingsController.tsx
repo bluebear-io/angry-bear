@@ -7,11 +7,12 @@ import {
   draftFromSettings,
   isDraftChanged,
   isDraftValid,
+  judgeDraftFromConfig,
   levelHint,
   savedMessage,
   settingsFromDraft,
 } from './utils'
-import type { SettingsDraft } from './types'
+import type { JudgeDraft, SettingsDraft } from './types'
 
 const ALL_AGENTS = '*'
 
@@ -59,6 +60,10 @@ export const SettingsController = () => {
     )
   }
 
+  const handleJudgeChange = (patch: Partial<JudgeDraft>) => {
+    if (draft) handleDraftChange({ judge: { ...draft.judge, ...patch } })
+  }
+
   const handleSave = () => {
     if (!saved || !draft) return
     updateSettings({ projects: selection.projects, settings: settingsFromDraft(saved, draft) })
@@ -71,7 +76,14 @@ export const SettingsController = () => {
   return (
     <SettingsView
       settings={state}
-      draft={draft ?? { skillTtlMinutes: '', stateTtlHours: '', defaultAgent: ALL_AGENTS }}
+      draft={
+        draft ?? {
+          skillTtlMinutes: '',
+          stateTtlHours: '',
+          defaultAgent: ALL_AGENTS,
+          judge: judgeDraftFromConfig(undefined),
+        }
+      }
       readOnly={level === 'none'}
       hint={levelHint(level, projectName, selection.projects.length)}
       savedMessage={savedMessage(level, projectName)}
@@ -81,6 +93,7 @@ export const SettingsController = () => {
       saved={updateShown && update.isSuccess}
       saveError={updateShown && update.isError ? errorMessage(update.error) : undefined}
       onDraftChange={handleDraftChange}
+      onJudgeChange={handleJudgeChange}
       onSave={handleSave}
     />
   )

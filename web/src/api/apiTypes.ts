@@ -76,6 +76,8 @@ type RawJudgeConfig = {
   enabled?: boolean
   checker_model?: string
   parent_model?: string
+  checker_effort?: string
+  parent_effort?: string
   max_checkers?: number
   max_usd?: number
   concurrency?: number
@@ -125,6 +127,8 @@ type RawRunMeta = {
   // Absent in runs recorded before the judge recorded its models.
   checker_model?: string
   parent_model?: string
+  checker_effort?: string
+  parent_effort?: string
   // Set on a push let through with the override push option: no checker ran.
   override?: { command: string; violations: number }
 }

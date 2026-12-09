@@ -2,6 +2,12 @@
 // It handles rule matching, config loading, and the ShouldBlock decision.
 package engine
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
 // Rule represents a single enforcement rule from the config file.
 //
 // A rule matches a tool invocation when ALL of its non-wildcard conditions
@@ -41,10 +47,15 @@ type GlobalConfig struct {
 type JudgeConfig struct {
 	// Enabled turns the judge on. Nil and false both mean off.
 	Enabled *bool `json:"enabled,omitempty"`
-	// CheckerModel is the model of each checker session (default "sonnet").
+	// CheckerModel is the model of each checker session (default "claude-opus-5-5").
 	CheckerModel string `json:"checker_model,omitempty"`
-	// ParentModel is the model of the parent judge (default "opus").
+	// ParentModel is the model of the parent judge (default "claude-opus-5-5").
 	ParentModel string `json:"parent_model,omitempty"`
+	// CheckerEffort is the effort level of each checker session, one of
+	// JudgeEfforts (default "medium").
+	CheckerEffort string `json:"checker_effort,omitempty"`
+	// ParentEffort is the effort level of the parent judge (default "medium").
+	ParentEffort string `json:"parent_effort,omitempty"`
 	// MaxCheckers is the most checkers one push may plan (default 12).
 	MaxCheckers int `json:"max_checkers,omitempty"`
 	// MaxUSD is the most one push may be estimated to cost (default 4).
@@ -80,6 +91,23 @@ type JudgeConfig struct {
 	ClaudeBin string `json:"claude_bin,omitempty"`
 }
 
+// JudgeEfforts are the effort levels the claude CLI's --effort accepts.
+var JudgeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// ValidateJudge rejects a judge config whose effort is not one of
+// JudgeEfforts. An empty effort takes its default.
+func ValidateJudge(c *JudgeConfig) error {
+	if c == nil {
+		return nil
+	}
+	for _, f := range []struct{ key, value string }{{"checker_effort", c.CheckerEffort}, {"parent_effort", c.ParentEffort}} {
+		if f.value != "" && !slices.Contains(JudgeEfforts, f.value) {
+			return fmt.Errorf("judge.%s is %q; it must be one of %s", f.key, f.value, strings.Join(JudgeEfforts, ", "))
+		}
+	}
+	return nil
+}
+
 // JudgeSkillPath maps a path glob to the skill that covers it.
 type JudgeSkillPath struct {
 	Path  string `json:"path"`
@@ -105,6 +133,8 @@ func MergeJudge(base, over *JudgeConfig) *JudgeConfig {
 	}
 	setString(&m.CheckerModel, over.CheckerModel)
 	setString(&m.ParentModel, over.ParentModel)
+	setString(&m.CheckerEffort, over.CheckerEffort)
+	setString(&m.ParentEffort, over.ParentEffort)
 	setString(&m.SeverityPolicy, over.SeverityPolicy)
 	setString(&m.StateDir, over.StateDir)
 	setString(&m.ClaudeBin, over.ClaudeBin)

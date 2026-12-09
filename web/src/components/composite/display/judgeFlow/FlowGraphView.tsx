@@ -13,6 +13,7 @@ export type FlowGraphViewProps = {
   state: FlowState
   // The server's summary decides whether the verdict refuses the push.
   summary: RunSummary
+  // Each session's model and effort, when the run recorded them.
   checkerModel: string | undefined
   parentModel: string | undefined
   // Opens a checker's review by its index.

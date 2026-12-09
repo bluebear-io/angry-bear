@@ -145,14 +145,16 @@ type Costs struct {
 
 // logRow is a session's log line as far as costs need it.
 type logRow struct {
-	Model string   `json:"model"`
-	Judge string   `json:"judge"`
-	Cost  *float64 `json:"cost"`
+	Model  string   `json:"model"`
+	Effort string   `json:"effort"`
+	Judge  string   `json:"judge"`
+	Cost   *float64 `json:"cost"`
 }
 
 // AverageCosts is the logged average cost of a checker and of a parent (the
-// last 500 of each), or the defaults when the log has none.
-func AverageCosts(logFile string) Costs {
+// last 500 of each) run at the given model and effort, or the defaults when
+// the log has none. Sessions logged before efforts were never match.
+func AverageCosts(logFile, checkerModel, checkerEffort, parentModel, parentEffort string) Costs {
 	costs := Costs{Checker: DefaultCheckerUSD, Parent: DefaultParentUSD}
 	f, err := os.Open(logFile)
 	if err != nil {
@@ -167,9 +169,10 @@ func AverageCosts(logFile string) Costs {
 		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Model == "" || r.Cost == nil {
 			continue
 		}
-		if r.Judge == "parent" {
+		switch {
+		case r.Judge == "parent" && r.Model == parentModel && r.Effort == parentEffort:
 			parent = append(parent, *r.Cost)
-		} else {
+		case r.Judge != "parent" && r.Model == checkerModel && r.Effort == checkerEffort:
 			checker = append(checker, *r.Cost)
 		}
 	}

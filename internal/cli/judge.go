@@ -78,7 +78,10 @@ func loadJudge(top string) (judge.Settings, []engine.MatchedRule, error) {
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading config: %w", err)
 	}
-	s := judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths)
+	s, err := judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths)
+	if err != nil {
+		return judge.Settings{}, nil, err
+	}
 	s.Project = key
 	return s, rules, nil
 }
@@ -198,7 +201,7 @@ func runJudgeStatus(cmd *cobra.Command, _ []string) error {
 		state = "on"
 	}
 	fmt.Fprintf(out, "Commit judge: %s\n", state)
-	fmt.Fprintf(out, "  models:      checker %s, parent %s\n", s.CheckerModel, s.ParentModel)
+	fmt.Fprintf(out, "  models:      checker %s (%s effort), parent %s (%s effort)\n", s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
 	fmt.Fprintf(out, "  budget:      %d checkers, $%g per push; %d at once\n", s.MaxCheckers, s.MaxUSD, s.Concurrency)
 	fmt.Fprintf(out, "  state:       %s\n", s.StateDir)
 	if m := judge.NewSkillMap(s, rules); m == nil {

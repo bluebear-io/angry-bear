@@ -14,6 +14,7 @@ import (
 // SessionRequest is one model session the judge asks for.
 type SessionRequest struct {
 	Model  string
+	Effort string
 	Prompt string
 	// Dir is the repository the session reads.
 	Dir string
@@ -72,7 +73,10 @@ type Job struct {
 	Concurrency int         `json:"concurrency"`
 	Checker     string      `json:"checker_model"`
 	ParentModel string      `json:"parent_model"`
-	TimeoutSecs int         `json:"timeout_seconds"`
+	// CheckerEffort and ParentEffort are the sessions' effort levels.
+	CheckerEffort string `json:"checker_effort"`
+	ParentEffort  string `json:"parent_effort"`
+	TimeoutSecs   int    `json:"timeout_seconds"`
 	// Bin is the CLI the runner runs (the agent's).
 	Bin string `json:"bin"`
 }
@@ -87,7 +91,7 @@ type sessionOutcome struct {
 
 // session runs one model session. checker is the checker's index in
 // j.Checkers, nil for the parent judge.
-func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, prompt, label string, checker *int, files int) sessionOutcome {
+func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, effort, prompt, label string, checker *int, files int) sessionOutcome {
 	started := time.Now()
 	sctx := ctx
 	if j.TimeoutSecs > 0 {
@@ -115,12 +119,12 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder
 		}
 		rec.Emit(RunEvent{Type: EventText, Checker: label, CheckerIndex: checker, Text: text})
 	}
-	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
+	res := r.Run(sctx, SessionRequest{Model: model, Effort: effort, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
 	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}
 	if res.Err == nil {
 		out.verdict = ParseVerdict(res.Text)
 	}
-	fields := map[string]any{"top": j.Top, "session": j.Session, "judge": label, "model": model, "files": files, "seconds": out.seconds, "follow_up": j.FollowUp != nil}
+	fields := map[string]any{"top": j.Top, "session": j.Session, "judge": label, "model": model, "effort": effort, "files": files, "seconds": out.seconds, "follow_up": j.FollowUp != nil}
 	if res.CostUSD != nil {
 		out.cost = *res.CostUSD
 		fields["cost"] = *res.CostUSD
@@ -169,7 +173,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	if j.RunID != "" {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
 			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
-			CheckerModel: j.Checker, ParentModel: j.ParentModel,
+			CheckerModel: j.Checker, ParentModel: j.ParentModel, CheckerEffort: j.CheckerEffort, ParentEffort: j.ParentEffort,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {
@@ -214,7 +218,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 			}
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
 			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name, CheckerIndex: &i})
-			out := j.session(ctx, r, store, rec, j.Checker, prompt, c.Aspect.Name, &i, len(c.Files))
+			out := j.session(ctx, r, store, rec, j.Checker, j.CheckerEffort, prompt, c.Aspect.Name, &i, len(c.Files))
 			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, CheckerIndex: &i, Cost: out.cost, Seconds: out.seconds, Failed: out.verdict == nil, Reason: out.failure})
 			mu.Lock()
 			results[i] = &out
@@ -278,7 +282,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
 	rec.Emit(RunEvent{Type: EventParentStarted})
-	parent := j.session(ctx, r, store, rec, j.ParentModel, prompt, "parent", nil, len(j.Parent.Files))
+	parent := j.session(ctx, r, store, rec, j.ParentModel, j.ParentEffort, prompt, "parent", nil, len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
 	if parent.verdict == nil {

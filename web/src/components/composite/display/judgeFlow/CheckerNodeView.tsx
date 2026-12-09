@@ -20,7 +20,7 @@ import type { CheckerState, Finding, Tone } from './types'
 
 export type CheckerNodeViewProps = {
   checker: CheckerState
-  // The checkers' model, when the run recorded it.
+  // The checkers' model and effort, when the run recorded them.
   model: string | undefined
   // Opens the checker's review; the card is not clickable without it.
   onOpen?: () => void

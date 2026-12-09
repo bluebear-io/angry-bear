@@ -19,7 +19,7 @@ import type { CheckerState } from './types'
 export type CheckerReviewDrawerViewProps = {
   // The checker whose review is open; undefined when the drawer is closed.
   checker: CheckerState | undefined
-  // The checkers' model, when the run recorded it.
+  // The checkers' model and effort, when the run recorded them.
   model: string | undefined
   review: QueryState<CheckerReview>
   onClose: () => void

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Provider } from 'react-redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -149,6 +149,70 @@ describe('SettingsController', () => {
     expect(await screen.findByText(/Pick one project to edit its settings/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
     expect(puts).toEqual([])
+  })
+
+  it('edits every judge setting in its own Judge section', async () => {
+    const skillMap = [{ path: '**/*.go', skill: 'go' }]
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json({ data: [] })),
+      http.get('/api/agents', () => HttpResponse.json({ data: [] })),
+      http.get('/api/settings', () =>
+        HttpResponse.json({
+          data: {
+            settings: { ...rawSettings(), judge: { checker_model: 'sonnet', skill_map: skillMap } },
+            editable_level: 'global',
+          },
+        })
+      )
+    )
+    const puts = recordPuts('global')
+    renderPage([])
+
+    const judge = await screen.findByRole('region', { name: 'Judge' })
+    expect(within(judge).getByLabelText('Checker model')).toHaveValue('sonnet')
+    expect(within(judge).getByLabelText('Parent model')).toHaveValue('')
+    expect(within(judge).getByLabelText('Parent model')).toHaveAttribute(
+      'placeholder',
+      'claude-opus-5-5 (default)'
+    )
+    const checkerEffort = within(judge).getByRole('combobox', { name: 'Checker effort' })
+    expect(checkerEffort).toHaveTextContent('medium (default)')
+
+    fireEvent.click(within(judge).getByRole('switch', { name: 'Judge on' }))
+    fireEvent.click(checkerEffort)
+    fireEvent.click(screen.getByRole('option', { name: 'high' }))
+    fireEvent.click(within(judge).getByRole('button', { name: 'Use sonnet for the parent judge' }))
+    fireEvent.change(within(judge).getByLabelText('Max checkers'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() =>
+      expect(puts).toEqual([
+        {
+          projects: [],
+          body: {
+            ...rawSettings(),
+            judge: {
+              checker_model: 'sonnet',
+              skill_map: skillMap,
+              enabled: true,
+              checker_effort: 'high',
+              parent_model: 'sonnet',
+              max_checkers: 8,
+            },
+          },
+        },
+      ])
+    )
+  })
+
+  it('does not save a judge limit that is not a whole number', async () => {
+    serve('project')
+    renderPage(['k1'])
+
+    const judge = await screen.findByRole('region', { name: 'Judge' })
+    fireEvent.change(within(judge).getByLabelText('Concurrency'), { target: { value: '2.5' } })
+
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
   })
 
   it('shows the server’s reason when it refuses a save', async () => {

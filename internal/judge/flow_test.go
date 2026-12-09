@@ -90,7 +90,7 @@ func TestPrompts(t *testing.T) {
 func newJob(t *testing.T, checkers int) (*Job, *Store) {
 	t.Helper()
 	st := NewStore(t.TempDir())
-	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "sonnet", ParentModel: "opus",
+	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "sonnet", ParentModel: "opus", CheckerEffort: "low", ParentEffort: "high",
 		VerdictFile: filepath.Join(st.Dir, "verdict.json"), LockFile: filepath.Join(st.Dir, "lock"),
 		CheckerUSD: 0.2, ParentUSD: 0.4, Parent: ParentInput{Policy: DefaultSeverityPolicy}}
 	for i := 0; i < checkers; i++ {
@@ -137,10 +137,19 @@ func TestRunJobCheckersThenParent(t *testing.T) {
 	if len(r.calls) != 3 || r.calls[2].Model != "opus" {
 		t.Errorf("two checkers, then the parent: %d calls", len(r.calls))
 	}
+	for i, c := range r.calls {
+		want := "low"
+		if c.Model == "opus" {
+			want = "high"
+		}
+		if c.Effort != want {
+			t.Errorf("call %d (%s) has effort %q, want %q", i, c.Model, c.Effort, want)
+		}
+	}
 	if _, err := os.Stat(j.LockFile); !os.IsNotExist(err) {
 		t.Error("the lock is released")
 	}
-	if c := AverageCosts(st.path("judge.log")); c.Checker < 0.199 || c.Parent < 0.399 {
+	if c := AverageCosts(st.path("judge.log"), "sonnet", "low", "opus", "high"); c.Checker < 0.199 || c.Parent < 0.399 {
 		t.Errorf("each session's cost is logged: %+v", c)
 	}
 }

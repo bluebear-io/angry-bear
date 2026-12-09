@@ -62,8 +62,8 @@ func runHelper(r *ClaudeJudgeRunner, req judge.SessionRequest) judge.SessionResu
 }
 
 func TestJudgeArgs(t *testing.T) {
-	args := strings.Join(JudgeArgs(judge.SessionRequest{Model: "opus", Prompt: "secret prompt", ReadDirs: []string{"/skills"}}), " ")
-	for _, want := range []string{"-p", "--output-format stream-json", "--verbose", "--model opus", "--allowedTools Read,Grep,Glob", "--disallowedTools Bash,Edit,Write", "--add-dir /skills"} {
+	args := strings.Join(JudgeArgs(judge.SessionRequest{Model: "opus", Effort: "high", Prompt: "secret prompt", ReadDirs: []string{"/skills"}}), " ")
+	for _, want := range []string{"-p", "--output-format stream-json", "--verbose", "--model opus", "--effort high", "--allowedTools Read,Grep,Glob", "--disallowedTools Bash,Edit,Write", "--add-dir /skills"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q: %s", want, args)
 		}

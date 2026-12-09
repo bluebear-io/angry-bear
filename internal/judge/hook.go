@@ -176,7 +176,7 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 			files = rest
 		}
 	}
-	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, AverageCosts(s.LogFile()))
+	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort))
 	if err != nil {
 		return denyf("Commit judge: %v; run the same command again.", err)
 	}
@@ -549,6 +549,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		},
 		ReadDirs: readDirs, EstUSD: p.EstUSD, CheckerUSD: p.Costs.Checker, ParentUSD: p.Costs.Parent,
 		Concurrency: s.Concurrency, Checker: s.CheckerModel, ParentModel: s.ParentModel,
+		CheckerEffort: s.CheckerEffort, ParentEffort: s.ParentEffort,
 		TimeoutSecs: int(s.Timeout.Seconds()), Bin: s.ClaudeBin,
 	}, nil
 }
@@ -586,7 +587,7 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 	}
 	out, _ := git(top, "diff", "--name-only", base, head)
 	files := PushFiles(top, m, base, head, lines(out))
-	p, err := PlanPush(top, base, head, files, m, s, AverageCosts(s.LogFile()))
+	p, err := PlanPush(top, base, head, files, m, s, AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort))
 	if err != nil {
 		return nil, err
 	}

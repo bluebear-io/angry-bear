@@ -30,6 +30,8 @@ export const SAMPLE_RUN_META: RunMeta = {
   started: '2026-12-09T09:23:20Z',
   checkerModel: 'sonnet',
   parentModel: 'opus',
+  checkerEffort: 'low',
+  parentEffort: 'high',
   checkers: [
     checker('errors-wrapped', ERRORS_CHECKER, ERRORS_FILES, 0),
     checker('go-tests', TESTS_CHECKER, TESTS_FILES, 1),

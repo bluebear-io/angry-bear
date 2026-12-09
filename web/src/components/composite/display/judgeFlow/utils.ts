@@ -21,6 +21,12 @@ export const runOutcome = (summary: RunSummary): RunOutcome => {
   }
 }
 
+// Runs recorded before the judge kept its efforts name only the model.
+export const sessionLabel = (
+  model: string | undefined,
+  effort: string | undefined
+): string | undefined => (model && effort ? `${model} · ${effort}` : model)
+
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 

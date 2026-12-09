@@ -1,9 +1,15 @@
 import { SettingsView } from './SettingsView'
+import { judgeDraftFromConfig } from './utils'
 import type { SettingsViewProps } from './SettingsView'
 
 const props: SettingsViewProps = {
   settings: { kind: 'ready', data: null },
-  draft: { skillTtlMinutes: '30', stateTtlHours: '24', defaultAgent: '*' },
+  draft: {
+    skillTtlMinutes: '30',
+    stateTtlHours: '24',
+    defaultAgent: '*',
+    judge: judgeDraftFromConfig(undefined),
+  },
   readOnly: false,
   hint: 'These values override the machine defaults for angry-bear only.',
   savedMessage: 'Saved the settings of angry-bear.',
@@ -13,6 +19,7 @@ const props: SettingsViewProps = {
   saved: false,
   saveError: undefined,
   onDraftChange: () => {},
+  onJudgeChange: () => {},
   onSave: () => {},
 }
 
@@ -35,6 +42,31 @@ export default {
   ),
   InvalidNumber: (
     <SettingsView {...props} canSave={false} draft={{ ...props.draft, skillTtlMinutes: 'abc' }} />
+  ),
+  JudgeConfigured: (
+    <SettingsView
+      {...props}
+      draft={{
+        ...props.draft,
+        judge: judgeDraftFromConfig({
+          enabled: true,
+          checkerModel: 'sonnet',
+          checkerEffort: 'low',
+          parentEffort: 'high',
+          maxCheckers: 8,
+          maxUsd: 2.5,
+          planPaths: ['docs/plans/*.md'],
+          requirePlan: true,
+        }),
+      }}
+    />
+  ),
+  InvalidJudgeLimit: (
+    <SettingsView
+      {...props}
+      canSave={false}
+      draft={{ ...props.draft, judge: { ...props.draft.judge, concurrency: '2.5' } }}
+    />
   ),
   Saved: <SettingsView {...props} saved canSave={false} />,
   SaveFailed: <SettingsView {...props} saveError="saving settings: permission denied" />,

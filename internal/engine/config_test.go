@@ -682,7 +682,7 @@ func TestLoadGlobalConfigFromDir_DoesNotAppendCareBear(t *testing.T) {
 
 func TestMergeJudge(t *testing.T) {
 	on, off := true, false
-	base := &JudgeConfig{Enabled: &on, CheckerModel: "sonnet", MaxCheckers: 12, MaxUSD: 4, SkillDirs: []string{"a"}}
+	base := &JudgeConfig{Enabled: &on, CheckerModel: "sonnet", CheckerEffort: "low", MaxCheckers: 12, MaxUSD: 4, SkillDirs: []string{"a"}}
 	if MergeJudge(base, nil) != base {
 		t.Error("no override keeps the base")
 	}
@@ -690,12 +690,12 @@ func TestMergeJudge(t *testing.T) {
 		t.Error("no base copies the override")
 	}
 	m := MergeJudge(base, &JudgeConfig{
-		Enabled: &off, RequirePlan: &on, ParentModel: "opus", SeverityPolicy: "p", StateDir: "s", ClaudeBin: "c",
+		Enabled: &off, RequirePlan: &on, ParentModel: "opus", ParentEffort: "max", SeverityPolicy: "p", StateDir: "s", ClaudeBin: "c",
 		Concurrency: 2, MergeUnderLines: 5, MaxDiffBytes: 9, TimeoutMinutes: 3, MaxUSD: 1,
 		SkillMap: []JudgeSkillPath{{Path: "x", Skill: "y"}}, SkillDirs: []string{"b"}, IgnoreSkills: []string{"i"},
 		PlanPaths: []string{"p"}, PlanSkills: []string{"ps"},
 	})
-	if *m.Enabled || !*m.RequirePlan || m.CheckerModel != "sonnet" || m.ParentModel != "opus" || m.MaxCheckers != 12 ||
+	if *m.Enabled || !*m.RequirePlan || m.CheckerModel != "sonnet" || m.ParentModel != "opus" || m.CheckerEffort != "low" || m.ParentEffort != "max" || m.MaxCheckers != 12 ||
 		m.MaxUSD != 1 || m.Concurrency != 2 || m.SkillDirs[0] != "b" || len(m.SkillMap) != 1 || m.PlanSkills[0] != "ps" {
 		t.Errorf("merged = %+v", m)
 	}

@@ -8,6 +8,7 @@
 package judge
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -18,8 +19,9 @@ import (
 
 // Defaults of the judge's settings.
 const (
-	DefaultCheckerModel = "sonnet"
-	DefaultParentModel  = "opus"
+	DefaultCheckerModel = "claude-opus-5-5"
+	DefaultParentModel  = "claude-opus-5-5"
+	DefaultEffort       = "medium"
 	DefaultMaxCheckers  = 12
 	// DefaultMergeUnderLines: a skill is one reviewer holding all its aspects
 	// whatever its files' size (no per-aspect splitting).
@@ -51,6 +53,8 @@ type Settings struct {
 	Project         string
 	CheckerModel    string
 	ParentModel     string
+	CheckerEffort   string
+	ParentEffort    string
 	MaxCheckers     int
 	MaxUSD          float64
 	Concurrency     int
@@ -70,8 +74,12 @@ type Settings struct {
 
 // Resolve fills every zero field of cfg with its default. home is the user's
 // home directory; skillPaths are the repository's configured skill paths
-// (relative to top unless absolute).
-func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Settings {
+// (relative to top unless absolute). An invalid value is an error.
+func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) (Settings, error) {
+	err := engine.ValidateJudge(cfg)
+	if err != nil {
+		return Settings{}, fmt.Errorf("invalid judge settings: %w", err)
+	}
 	c := engine.JudgeConfig{}
 	if cfg != nil {
 		c = *cfg
@@ -80,6 +88,8 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		Enabled:         c.Enabled != nil && *c.Enabled,
 		CheckerModel:    orString(c.CheckerModel, DefaultCheckerModel),
 		ParentModel:     orString(c.ParentModel, DefaultParentModel),
+		CheckerEffort:   orString(c.CheckerEffort, DefaultEffort),
+		ParentEffort:    orString(c.ParentEffort, DefaultEffort),
 		MaxCheckers:     orInt(c.MaxCheckers, DefaultMaxCheckers),
 		MaxUSD:          math.Inf(1), // no cost cap: a big push's cost is paid and logged
 		Concurrency:     orInt(c.Concurrency, DefaultConcurrency),
@@ -108,7 +118,7 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		}
 		s.SkillDirs = append(s.SkillDirs, d)
 	}
-	return s
+	return s, nil
 }
 
 // LogFile is the judge's log of sessions and runs (JSON lines).

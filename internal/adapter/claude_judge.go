@@ -185,7 +185,7 @@ type ClaudeJudgeRunner struct {
 // JudgeArgs are the claude CLI's arguments for one session.
 func JudgeArgs(req judge.SessionRequest) []string {
 	args := []string{
-		"-p", "--output-format", "stream-json", "--verbose", "--model", req.Model,
+		"-p", "--output-format", "stream-json", "--verbose", "--model", req.Model, "--effort", req.Effort,
 		"--allowedTools", "Read,Grep,Glob",
 		"--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
 	}

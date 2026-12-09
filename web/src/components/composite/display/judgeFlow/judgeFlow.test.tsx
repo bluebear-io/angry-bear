@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { FlowGraphView, LiveFeedView, buildFlowState } from '.'
+import { FlowGraphView, LiveFeedView, buildFlowState, sessionLabel } from '.'
 import {
   DOCS_CHECKER,
   DOCS_FILES,
@@ -36,8 +36,8 @@ const flow = (
   <FlowGraphView
     state={buildFlowState(meta, events)}
     summary={summary}
-    checkerModel={meta.checkerModel}
-    parentModel={meta.parentModel}
+    checkerModel={sessionLabel(meta.checkerModel, meta.checkerEffort)}
+    parentModel={sessionLabel(meta.parentModel, meta.parentEffort)}
   />
 )
 
@@ -75,9 +75,11 @@ describe('judge flow tree', () => {
           .map((item) => item.textContent)
       ).toEqual(files)
     }
-    expect(within(node(ERRORS_CHECKER)).getByText('sonnet checker · 2 files')).toBeInTheDocument()
+    expect(
+      within(node(ERRORS_CHECKER)).getByText('sonnet · low checker · 2 files')
+    ).toBeInTheDocument()
     expect(within(node(ERRORS_CHECKER)).getByText('$0.12 · 13 s')).toBeInTheDocument()
-    expect(node('Parent judge · verdict')).toBeInTheDocument()
+    expect(node('Parent judge · verdict')).toHaveTextContent('opus · high · weighs findings')
     expect(screen.getByRole('region', { name: 'Verdict' })).toBeInTheDocument()
   })
 
@@ -339,5 +341,13 @@ describe('flow wires', () => {
     expect(byId['merge-bus-0'].y1).toBeGreaterThan(240)
     expect(byId['split-bus-1'].y1).toBeLessThan(300)
     expect(byId['merge-bus-0'].y1).toBeLessThan(byId['split-bus-1'].y1)
+  })
+})
+
+describe('session label', () => {
+  it('names the model and effort, or what an older run recorded', () => {
+    expect(sessionLabel('opus', 'medium')).toBe('opus · medium')
+    expect(sessionLabel('sonnet', undefined)).toBe('sonnet')
+    expect(sessionLabel(undefined, undefined)).toBeUndefined()
   })
 })

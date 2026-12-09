@@ -40,10 +40,12 @@ type RunMeta struct {
 	Session  string    `json:"session"`
 	Started  time.Time `json:"started"`
 	Checkers []Checker `json:"checkers"`
-	// The models of the checkers and the parent judge; empty in runs recorded
-	// before they were.
-	CheckerModel string `json:"checker_model,omitempty"`
-	ParentModel  string `json:"parent_model,omitempty"`
+	// The models and effort levels of the checkers and the parent judge; empty
+	// in runs recorded before they were.
+	CheckerModel  string `json:"checker_model,omitempty"`
+	ParentModel   string `json:"parent_model,omitempty"`
+	CheckerEffort string `json:"checker_effort,omitempty"`
+	ParentEffort  string `json:"parent_effort,omitempty"`
 	// Override is set on a push let through with the override option: no
 	// checker ran.
 	Override *Override `json:"override,omitempty"`

@@ -94,7 +94,7 @@ func TestJudgeStatus(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	out, err := execRoot(t, "", "judge", "status")
-	if err != nil || !strings.Contains(out, "Commit judge: off") || !strings.Contains(out, "checker sonnet, parent opus") || !strings.Contains(out, "skill map:   none") {
+	if err != nil || !strings.Contains(out, "Commit judge: off") || !strings.Contains(out, "checker claude-opus-5-5 (medium effort), parent claude-opus-5-5 (medium effort)") || !strings.Contains(out, "skill map:   none") {
 		t.Errorf("status: %v\n%s", err, out)
 	}
 }

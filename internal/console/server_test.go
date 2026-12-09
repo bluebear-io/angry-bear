@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1053,6 +1054,47 @@ func TestProjectSettingsFollowMachineDefaults(t *testing.T) {
 	cleared.SkillTTLMinutes = 0
 	if rec := putSettings(t, s, q, cleared); rec.Code != http.StatusBadRequest {
 		t.Errorf("clearing a machine value: got %d (%s), want 400", rec.Code, rec.Body)
+	}
+}
+
+func TestProjectSettingsSaveTheJudgesModelAndEffort(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	repoDir := recordSlugRepo(t, home)
+	err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+		cfg["judge"] = map[string]any{"enabled": true, "checker_model": "sonnet"}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := "?project=acme%2Fwidgets"
+
+	edited := getSettings(t, s, q).Data.Settings
+	edited.Judge.CheckerEffort = "high"
+	edited.Judge.ParentModel = "haiku"
+	if rec := putSettings(t, s, q, edited); rec.Code != http.StatusOK {
+		t.Fatalf("PUT got %d (%s), want 200", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(filepath.Join(repoDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk map[string]any
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"judge": map[string]any{"checker_effort": "high", "parent_model": "haiku"}}
+	if !reflect.DeepEqual(onDisk, want) {
+		t.Errorf("project file got %s, want only the changed judge keys", data)
+	}
+	got := getSettings(t, s, q).Data.Settings.Judge
+	if got.CheckerModel != "sonnet" || got.CheckerEffort != "high" || got.ParentModel != "haiku" {
+		t.Errorf("reloaded judge settings got %+v, want sonnet high and parent haiku", got)
+	}
+
+	edited.Judge.ParentEffort = "extreme"
+	rec := putSettings(t, s, q, edited)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "parent_effort") {
+		t.Errorf("an unknown effort: got %d (%s), want 400 naming parent_effort", rec.Code, rec.Body)
 	}
 }
 

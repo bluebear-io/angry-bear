@@ -355,22 +355,28 @@ func TestEstimateAndBudget(t *testing.T) {
 
 func TestAverageCosts(t *testing.T) {
 	dir := t.TempDir()
-	if got := AverageCosts(filepath.Join(dir, "none")); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
+	if got := AverageCosts(filepath.Join(dir, "none"), "sonnet", "medium", "opus", "medium"); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
 		t.Errorf("no log: defaults, got %+v", got)
 	}
 	log := filepath.Join(dir, "judge.log")
-	body := `{"model":"sonnet","judge":"a","cost":0.1}
-{"model":"sonnet","judge":"b","cost":0.3}
-{"model":"opus","judge":"parent","cost":1}
+	body := `{"model":"sonnet","effort":"medium","judge":"a","cost":0.1}
+{"model":"sonnet","effort":"medium","judge":"b","cost":0.3}
+{"model":"haiku","effort":"medium","judge":"c","cost":9}
+{"model":"sonnet","effort":"max","judge":"d","cost":9}
+{"model":"opus","effort":"medium","judge":"parent","cost":1}
+{"model":"sonnet","effort":"medium","judge":"parent","cost":9}
 not json
 {"planned":3}
 `
 	if err := os.WriteFile(log, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := AverageCosts(log)
+	got := AverageCosts(log, "sonnet", "medium", "opus", "medium")
 	if got.Checker < 0.199 || got.Checker > 0.201 || got.Parent != 1 {
-		t.Errorf("averages = %+v", got)
+		t.Errorf("averages = %+v, want only the chosen model and effort's sessions", got)
+	}
+	if got := AverageCosts(log, "claude-opus-5-5", "medium", "claude-opus-5-5", "medium"); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
+		t.Errorf("no session of the chosen models: defaults, got %+v", got)
 	}
 }
 
@@ -435,8 +441,14 @@ func TestVerdictKey(t *testing.T) {
 
 func TestResolveDefaults(t *testing.T) {
 	home, top, abs := t.TempDir(), t.TempDir(), t.TempDir()
-	s := Resolve(nil, home, top, []string{".claude/skills", abs})
-	if s.Enabled || s.CheckerModel != "sonnet" || s.ParentModel != "opus" || s.MaxCheckers != 12 || !math.IsInf(s.MaxUSD, 1) || s.MergeUnderLines != math.MaxInt || s.Concurrency != 6 {
+	s, err := Resolve(nil, home, top, []string{".claude/skills", abs})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if s.CheckerModel != "claude-opus-5-5" || s.ParentModel != "claude-opus-5-5" || s.CheckerEffort != "medium" || s.ParentEffort != "medium" {
+		t.Errorf("got models %q/%q and efforts %q/%q, want claude-opus-5-5 and medium", s.CheckerModel, s.ParentModel, s.CheckerEffort, s.ParentEffort)
+	}
+	if s.Enabled || s.MaxCheckers != 12 || !math.IsInf(s.MaxUSD, 1) || s.MergeUnderLines != math.MaxInt || s.Concurrency != 6 {
 		t.Errorf("defaults = %+v", s)
 	}
 	want := []string{filepath.Join(top, ".claude/skills"), abs, filepath.Join(home, ".claude", "skills")}
@@ -447,9 +459,20 @@ func TestResolveDefaults(t *testing.T) {
 		t.Errorf("state dir %s", s.StateDir)
 	}
 	on := true
-	o := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "haiku", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
-	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "haiku" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
+	o, err := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "haiku", ParentEffort: "xhigh", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "haiku" || o.ParentEffort != "xhigh" || o.CheckerEffort != "medium" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
 		t.Errorf("overrides = %+v", o)
+	}
+}
+
+func TestResolveRejectsAnUnknownEffort(t *testing.T) {
+	for _, c := range []engine.JudgeConfig{{CheckerEffort: "extreme"}, {ParentEffort: "Medium"}} {
+		if _, err := Resolve(&c, t.TempDir(), "", nil); err == nil || !strings.Contains(err.Error(), "low, medium, high, xhigh, max") {
+			t.Errorf("Resolve(%+v) error = %v, want one naming the allowed efforts", c, err)
+		}
 	}
 }
 

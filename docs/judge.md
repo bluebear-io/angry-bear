@@ -41,9 +41,9 @@ git push (Bash / PowerShell tool call)
      background ...................... deny "started; run the command again"
 
 angry-bear judge run <job>      (detached)
-  ├─ checkers (checker model), at most `concurrency` at once
+  ├─ checkers (checker model and effort), at most `concurrency` at once
   │    └─ waste guard: stop when spend > 2× estimate or one checker > 5× average
-  ├─ parent judge (parent model) with every finding, the skills' principles
+  ├─ parent judge (parent model and effort) with every finding, the skills' principles
   │   and the repository's CLAUDE.md
   └─ write the verdict file, release the lock
 
@@ -67,6 +67,16 @@ PostToolUse: angry-bear judge hook claude
   the paths named in backticks in the lines the push changes (never the rest
   of the plan), plus `judge.plan_skills`.
 
+## Models and effort
+
+Every session runs `claude --model <model> --effort <effort>`. Both the
+checkers and the parent judge default to `claude-opus-5-5` at `medium` effort.
+`checker_model` and `parent_model` take any model name or alias the `claude`
+CLI accepts. `checker_effort` and `parent_effort` take `low`, `medium`,
+`high`, `xhigh` or `max`; any other value is an error, and the judge refuses
+pushes until it is fixed. Each run records the models and efforts it used, and
+the console's run page shows them on each checker and on the parent judge.
+
 ## Checkers and the budget
 
 A skill is split into aspects: one per `###` section, and one per `##` part
@@ -80,7 +90,9 @@ repository that wants per-aspect splitting sets `merge_under_lines`: a skill
 whose files change more lines is then one checker per aspect.
 
 The estimate is the logged average cost per checker (a merged checker at 1.5×)
-plus a parent. There is no cost cap by default: a big push's cost is paid and
+plus a parent, averaged over the sessions that ran at the configured model and
+effort (`checker_model` / `checker_effort`, `parent_model` / `parent_effort`);
+with none logged yet, $0.17 per checker and $0.37 for the parent. There is no cost cap by default: a big push's cost is paid and
 logged. A push over `max_checkers` (12, which one reviewer per skill rarely
 reaches), or over `max_usd` when one is set, is refused, listing the files by
 skill and how to split the work. The run itself stops when the

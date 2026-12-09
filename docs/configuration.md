@@ -224,13 +224,17 @@ Directory names to hide in the TUI tree picker when browsing for file paths. The
 
 Settings of the commit judge ([design](judge.md)). `angry-bear judge enable`
 sets `judge.enabled` in `~/.angry-bear/config.json`. A repository's
-`config.json` overrides the global object field by field.
+`config.json` overrides the global object field by field. The Judge section
+of the web console's Settings page edits these fields, except `skill_map` and
+`severity_policy`.
 
 | Field | Default | Description |
 |-------|---------|-------------|
 | `enabled` | `false` | Turn the judge on |
-| `checker_model` | `"sonnet"` | Model of each checker session |
-| `parent_model` | `"opus"` | Model of the parent judge |
+| `checker_model` | `"claude-opus-5-5"` | Model of each checker session: a full model name or an alias such as `opus`, `sonnet`, `haiku` (passed to `claude --model`) |
+| `parent_model` | `"claude-opus-5-5"` | Model of the parent judge |
+| `checker_effort` | `"medium"` | Effort level of each checker session (passed to `claude --effort`): `low`, `medium`, `high`, `xhigh` or `max`. Any other value is an error: the push is refused until it is fixed |
+| `parent_effort` | `"medium"` | Effort level of the parent judge; same values |
 | `max_checkers` | `12` | Most checkers one push may plan |
 | `max_usd` | none | Cost cap per push; unset: a big push's cost is paid and logged |
 | `concurrency` | `6` | Checkers run at once |

@@ -250,6 +250,40 @@ func TestRecordPrunesDeletedRoots(t *testing.T) {
 	}
 }
 
+func TestRecordKeepsRootsItCannotStat(t *testing.T) {
+	home := t.TempDir()
+	locked := t.TempDir()
+	hidden := filepath.Join(locked, "checkout")
+	if err := os.Mkdir(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	live := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	key := KeyOf(live)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := Record(home, key, hidden, "claude", at); err != nil {
+		t.Fatal(err)
+	}
+	// A directory without search permission makes stat of its entries fail
+	// with a permission error, not "does not exist".
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if _, err := os.Stat(hidden); err == nil || os.IsNotExist(err) {
+		t.Skipf("stat of %s gives %v, not a permission error (running as root?)", hidden, err)
+	}
+	if err := Record(home, key, live, "claude", at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{hidden, live}; !reflect.DeepEqual(got[0].Roots, want) {
+		t.Errorf("got roots %v, want %v", got[0].Roots, want)
+	}
+}
+
 func TestExistingRootPrefersLatestHook(t *testing.T) {
 	old := t.TempDir()
 	recent := t.TempDir()

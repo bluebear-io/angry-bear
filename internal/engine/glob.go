@@ -83,19 +83,19 @@ func MatchPath(pattern, filePath string) (bool, error) {
 
 // ResolveProjectRoot finds the project root directory by walking up from startDir.
 // Uses .git as the project root marker: a directory in a clone, a file in a
-// linked worktree. All angry-bear data lives under ~/.angry-bear/, not in
-// project directories.
+// linked worktree. A submodule's .git is a file too, but a submodule belongs
+// to its superproject, so the walk goes on past it. All angry-bear data lives
+// under ~/.angry-bear/, not in project directories.
 //
 // Resolution order:
-//  1. Nearest directory containing .git
+//  1. Nearest directory containing a .git directory or a linked worktree's .git file
 //  2. startDir itself (fallback)
 //
 // The walk stops at the filesystem root (when parent == current).
 func ResolveProjectRoot(startDir string) string {
 	current := startDir
 	for {
-		_, err := os.Stat(filepath.Join(current, ".git"))
-		if err == nil {
+		if isCheckoutRoot(current) {
 			return current
 		}
 
@@ -110,4 +110,26 @@ func ResolveProjectRoot(startDir string) string {
 
 	// No .git found — fall back to startDir.
 	return startDir
+}
+
+// isCheckoutRoot reports whether dir holds a .git directory, or a .git file
+// whose gitdir is a linked worktree's (".../worktrees/<name>").
+func isCheckoutRoot(dir string) bool {
+	gitPath := filepath.Join(dir, ".git")
+	info, err := os.Stat(gitPath)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return true
+	}
+	data, err := os.ReadFile(gitPath)
+	if err != nil {
+		return false
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	if !ok {
+		return false
+	}
+	return filepath.Base(filepath.Dir(filepath.Clean(strings.TrimSpace(gitdir)))) == "worktrees"
 }

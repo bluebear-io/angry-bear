@@ -5,6 +5,7 @@ package project
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -79,7 +80,7 @@ func Record(home, key, root, agent string, at time.Time) error {
 	dir := dirOf(home, key)
 	path := filepath.Join(dir, FileName)
 
-	p := Project{Key: key, Name: nameOf(key)}
+	p := Project{Key: key, Name: NameOf(key)}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if err := json.Unmarshal(data, &p); err != nil {
@@ -125,7 +126,7 @@ func update(p *Project, root, agent string, at time.Time) bool {
 	changed := false
 	kept := p.Roots[:0]
 	for _, r := range p.Roots {
-		if r == root || isDir(r) {
+		if r == root || !isGone(r) {
 			kept = append(kept, r)
 			continue
 		}
@@ -154,12 +155,20 @@ func update(p *Project, root, agent string, at time.Time) bool {
 	return changed
 }
 
+// isGone reports whether path no longer exists. Any other stat error (a
+// permission error, an unmounted volume) keeps the root.
+func isGone(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
 
-func nameOf(key string) string {
+// NameOf is the display name of a project key: a path key's folder name.
+func NameOf(key string) string {
 	if filepath.IsAbs(key) {
 		return filepath.Base(key)
 	}

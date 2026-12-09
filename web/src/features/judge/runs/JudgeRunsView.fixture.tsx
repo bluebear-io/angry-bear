@@ -11,6 +11,7 @@ import type { RunListItem, RunSummary } from '@api/apiTypes'
 
 const run = (id: string, started: string, summary: RunSummary): RunListItem => ({
   ...SAMPLE_RUN_META,
+  project: 'github.com/bluebear-io/angry-bear',
   id,
   started,
   summary,

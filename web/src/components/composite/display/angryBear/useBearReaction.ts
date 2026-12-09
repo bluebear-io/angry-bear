@@ -10,27 +10,27 @@ export type BearReactionState = {
 }
 
 // Plays a reaction when a new violation or pass arrives after the first anger the bear sees
-// for the current project; a project switch only sets a new baseline. The view ends it on
+// for the current filter scope; a scope change only sets a new baseline. The view ends it on
 // animationend; with reduced motion no animation runs to end it, so no
 // reaction starts.
-export const useBearReaction = (anger: Anger | undefined): BearReactionState => {
+export const useBearReaction = (anger: Anger | undefined, scope: string): BearReactionState => {
   const [reaction, setReaction] = useState<BearReaction | null>(null)
   const seen = useRef<BearMoments | undefined>(undefined)
 
-  const projectRoot = anger?.projectRoot
+  const loaded = anger !== undefined
   const lastViolationAt = anger?.lastViolationAt
   const lastPassAt = anger?.lastPassAt
 
   useEffect(() => {
-    if (projectRoot === undefined) return
-    const current = { projectRoot, lastViolationAt, lastPassAt }
+    if (!loaded) return
+    const current = { scope, lastViolationAt, lastPassAt }
     const before = seen.current
     seen.current = current
     if (before === undefined) return
     const next = reactionFor(before, current)
     if (next === null || window.matchMedia(REDUCED_MOTION_QUERY).matches) return
     setReaction(next)
-  }, [projectRoot, lastViolationAt, lastPassAt])
+  }, [loaded, scope, lastViolationAt, lastPassAt])
 
   const onReactionEnd = useCallback(() => setReaction(null), [])
 

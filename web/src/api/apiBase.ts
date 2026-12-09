@@ -1,20 +1,23 @@
 import { createApi } from '@reduxjs/toolkit/query/react'
 import { baseQuery } from '@api/baseQuery'
+import { withFilter } from '@api/utils/filterParams'
 import { snakeizeKeys } from '@api/utils/keys'
 import type {
   AddRuleArg,
+  AgentHealth,
   Anger,
   ApiResponse,
   AngerEvent,
   DeleteRuleArg,
-  HookHealth,
-  ProjectInfo,
-  Projects,
-  Rule,
+  DetectedProject,
+  FilterArg,
+  ProjectsArg,
+  RuleGroup,
   Run,
   RunListItem,
-  Settings,
-  Skill,
+  SetProjectSkippedArg,
+  SettingsResponse,
+  SkillGroup,
   UpdateRuleArg,
   UpdateSettingsArg,
 } from '@api/apiTypes'
@@ -24,70 +27,79 @@ export const apiBase = createApi({
   baseQuery,
   tagTypes: [],
   endpoints: (build) => ({
-    getProjects: build.query<Projects, void>({
+    getProjects: build.query<DetectedProject[], void>({
       query: () => '/projects',
-      transformResponse: (response: ApiResponse<Projects>) => response.data,
+      // Keyed by agent name: a dictionary, not a model.
+      extraOptions: { rawKeys: ['agents'] },
+      transformResponse: (response: ApiResponse<DetectedProject[]>) => response.data,
     }),
-    selectProject: build.mutation<ProjectInfo, { root: string }>({
-      query: (body) => ({ url: '/projects/select', method: 'POST', body }),
-      transformResponse: (response: ApiResponse<ProjectInfo>) => response.data,
+    setProjectSkipped: build.mutation<DetectedProject[], SetProjectSkippedArg>({
+      query: (body) => ({ url: '/projects/skip', method: 'PUT', body }),
+      extraOptions: { rawKeys: ['agents'] },
+      transformResponse: (response: ApiResponse<DetectedProject[]>) => response.data,
     }),
-    getSkills: build.query<Skill[], void>({
-      query: () => '/skills',
-      transformResponse: (response: ApiResponse<Skill[]>) => response.data,
+    getAgents: build.query<AgentHealth[], void>({
+      query: () => '/agents',
+      transformResponse: (response: ApiResponse<AgentHealth[]>) => response.data,
     }),
-    getRules: build.query<Rule[], void>({
-      query: () => '/rules',
-      transformResponse: (response: ApiResponse<Rule[]>) => response.data,
+    getSkills: build.query<SkillGroup[], FilterArg>({
+      query: (filter) => withFilter('/skills', filter),
+      transformResponse: (response: ApiResponse<SkillGroup[]>) => response.data,
     }),
-    addRule: build.mutation<Rule[], AddRuleArg>({
+    getRules: build.query<RuleGroup[], ProjectsArg>({
+      query: (filter) => withFilter('/rules', filter),
+      transformResponse: (response: ApiResponse<RuleGroup[]>) => response.data,
+    }),
+    addRule: build.mutation<RuleGroup, AddRuleArg>({
       query: (body) => ({ url: '/rules', method: 'POST', body }),
-      transformResponse: (response: ApiResponse<Rule[]>) => response.data,
+      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
     }),
-    updateRule: build.mutation<Rule[], UpdateRuleArg>({
-      query: ({ index, ...body }) => ({ url: `/rules/${index}`, method: 'PUT', body }),
-      transformResponse: (response: ApiResponse<Rule[]>) => response.data,
+    updateRule: build.mutation<RuleGroup, UpdateRuleArg>({
+      query: ({ project, index, ...body }) => ({
+        url: withFilter(`/rules/${index}`, { projects: [project] }),
+        method: 'PUT',
+        body,
+      }),
+      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
     }),
-    deleteRule: build.mutation<Rule[], DeleteRuleArg>({
-      query: ({ index, destination }) => ({
-        url: `/rules/${index}`,
+    deleteRule: build.mutation<RuleGroup, DeleteRuleArg>({
+      query: ({ project, index, destination }) => ({
+        url: withFilter(`/rules/${index}`, { projects: [project] }),
         method: 'DELETE',
         body: { destination },
       }),
-      transformResponse: (response: ApiResponse<Rule[]>) => response.data,
+      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
     }),
-    getEvents: build.query<AngerEvent[], void>({
-      query: () => '/events',
+    getEvents: build.query<AngerEvent[], FilterArg>({
+      query: (filter) => withFilter('/events', filter),
       transformResponse: (response: ApiResponse<AngerEvent[]>) => response.data,
     }),
     clearEvents: build.mutation<{ cleared: boolean }, void>({
       query: () => ({ url: '/events', method: 'DELETE' }),
       transformResponse: (response: ApiResponse<{ cleared: boolean }>) => response.data,
     }),
-    getSettings: build.query<Settings, void>({
-      query: () => '/settings',
-      transformResponse: (response: ApiResponse<Settings>) => response.data,
+    getSettings: build.query<SettingsResponse, ProjectsArg>({
+      query: (filter) => withFilter('/settings', filter),
+      transformResponse: (response: ApiResponse<SettingsResponse>) => response.data,
     }),
-    updateSettings: build.mutation<Settings, UpdateSettingsArg>({
-      query: (body) => ({ url: '/settings', method: 'PUT', body: snakeizeKeys(body) }),
-      transformResponse: (response: ApiResponse<Settings>) => response.data,
+    updateSettings: build.mutation<SettingsResponse, UpdateSettingsArg>({
+      query: ({ projects, settings }) => ({
+        url: withFilter('/settings', { projects }),
+        method: 'PUT',
+        body: snakeizeKeys(settings),
+      }),
+      transformResponse: (response: ApiResponse<SettingsResponse>) => response.data,
     }),
-    getHooks: build.query<HookHealth, void>({
-      query: () => '/hooks',
-      // Keyed by agent name: the whole payload is a dictionary, not a model.
-      extraOptions: { rawKeys: ['data'] },
-      transformResponse: (response: ApiResponse<HookHealth>) => response.data,
-    }),
-    getJudgeRuns: build.query<RunListItem[], void>({
-      query: () => '/judge/runs',
+    getJudgeRuns: build.query<RunListItem[], FilterArg>({
+      query: (filter) => withFilter('/judge/runs', filter),
       transformResponse: (response: ApiResponse<RunListItem[]>) => response.data,
     }),
     getJudgeRun: build.query<Run, string>({
       query: (id) => `/judge/runs/${encodeURIComponent(id)}`,
       transformResponse: (response: ApiResponse<Run>) => response.data,
     }),
-    getAnger: build.query<Anger, void>({
-      query: () => '/anger',
+    getAnger: build.query<Anger, Omit<FilterArg, 'range'>>({
+      query: (filter) => withFilter('/anger', filter),
       transformResponse: (response: ApiResponse<Anger>) => response.data,
     }),
   }),

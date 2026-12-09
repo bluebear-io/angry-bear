@@ -46,7 +46,8 @@ export const EventsView = ({
           id={`filter-${id}`}
           label={label}
           value={filters[id]}
-          options={options[id]}
+          options={options[id].map((option) => ({ value: option, label: option }))}
+          allLabel="All"
           onChange={(value) => onFilterChange(id, value)}
         />
       ))}

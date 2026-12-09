@@ -7,6 +7,7 @@ import { apiLogic } from '@api/apiLogic'
 import { useLiveStream } from '@api/liveStream'
 import { logger } from '@shared/utils/logger'
 import { makeStore } from '@store/store'
+import type { FilterArg } from '@api/apiTypes'
 import { FakeEventSource } from '../test/fakeEventSource'
 import { server } from '../test/server'
 
@@ -32,6 +33,7 @@ const event = (path: string) => ({
   time: '10:00',
   action: 'BLOCK',
   project: 'repo',
+  key: 'github.com/acme/repo',
   session: 's1',
   agent: 'claude',
   tool: 'Edit',
@@ -42,24 +44,60 @@ const event = (path: string) => ({
   is_expire: false,
 })
 
-const project = {
-  root: '/repo',
-  name: 'repo',
-  config_path: '/c',
-  repo_config_dir: '/r',
-  state_dir: '/s',
-  paths: [],
-}
-
 const settings = {
-  skill_paths: [],
-  state_ttl_hours: 1,
-  skill_ttl_minutes: 1,
-  default_agent: 'claude',
-  ignore_patterns: [],
+  settings: {
+    skill_paths: [],
+    state_ttl_hours: 1,
+    skill_ttl_minutes: 1,
+    default_agent: 'claude',
+    ignore_patterns: [],
+  },
+  editable_level: 'global',
 }
 
-const anger = (score: number, level: string) => ({ score, level, next: 5 })
+const anger = { score: 0, level: 'calm', next: 5 }
+
+const ALL: FilterArg = { projects: [], agents: [], range: '24h' }
+
+type Endpoint =
+  | 'projects'
+  | 'agents'
+  | 'skills'
+  | 'rules'
+  | 'settings'
+  | 'events'
+  | 'runs'
+  | 'anger'
+  | 'run'
+
+const RESPONSES: Record<Endpoint, [string, unknown]> = {
+  projects: ['/api/projects', []],
+  agents: ['/api/agents', []],
+  skills: ['/api/skills', []],
+  rules: ['/api/rules', []],
+  settings: ['/api/settings', settings],
+  events: ['/api/events', []],
+  runs: ['/api/judge/runs', []],
+  anger: ['/api/anger', anger],
+  run: ['/api/judge/runs/r1', { meta: runMeta('r1'), events: [], summary: runningSummary }],
+}
+
+// Serves every endpoint and counts the requests each one gets.
+const countCalls = () => {
+  const calls = Object.fromEntries(Object.keys(RESPONSES).map((name) => [name, 0])) as Record<
+    Endpoint,
+    number
+  >
+  server.use(
+    ...Object.entries(RESPONSES).map(([name, [path, data]]) =>
+      http.get(path, () => {
+        calls[name as Endpoint] += 1
+        return HttpResponse.json({ data })
+      })
+    )
+  )
+  return calls
+}
 
 const setup = () => {
   const store = makeStore()
@@ -72,6 +110,26 @@ const setup = () => {
   const state = () => store.getState()
   return { store, view, source, emit, state }
 }
+
+// Subscribes to every endpoint, as the open pages would, and waits for the first load.
+const loadAll = async (store: ReturnType<typeof makeStore>, calls: Record<Endpoint, number>) => {
+  const { endpoints } = apiLogic
+  await act(async () => {
+    store.dispatch(endpoints.getProjects.initiate())
+    store.dispatch(endpoints.getAgents.initiate())
+    store.dispatch(endpoints.getSkills.initiate(ALL))
+    store.dispatch(endpoints.getRules.initiate({ projects: [] }))
+    store.dispatch(endpoints.getSettings.initiate({ projects: [] }))
+    store.dispatch(endpoints.getEvents.initiate(ALL))
+    store.dispatch(endpoints.getJudgeRuns.initiate(ALL))
+    store.dispatch(endpoints.getAnger.initiate({ projects: [], agents: [] }))
+    store.dispatch(endpoints.getJudgeRun.initiate('r1'))
+  })
+  await waitFor(() => expect(Object.values(calls).every((count) => count === 1)).toBe(true))
+}
+
+const refetched = (calls: Record<Endpoint, number>) =>
+  (Object.keys(calls) as Endpoint[]).filter((name) => calls[name] > 1).sort()
 
 describe('useLiveStream', () => {
   beforeEach(() => {
@@ -94,32 +152,66 @@ describe('useLiveStream', () => {
     expect(source.closed).toBe(true)
   })
 
-  it('replaces cached state from a snapshot, then applies deltas', async () => {
-    server.use(
-      http.get('/api/judge/runs/r1', () =>
-        HttpResponse.json({ data: { meta: runMeta('r1'), events: [], summary: runningSummary } })
-      )
-    )
-    const { store, emit, state } = setup()
-    emit('snapshot', {
-      skills: [],
-      events: [event('/old.go')],
-      runs: [runMeta('r1')],
-      anger: anger(0, 'calm'),
-    })
-    expect(apiLogic.endpoints.getEvents.select()(state()).data).toHaveLength(1)
+  it('refetches everything after a snapshot', async () => {
+    const calls = countCalls()
+    const { store, emit } = setup()
+    await loadAll(store, calls)
+
+    emit('snapshot', { runs_dir_ready: true })
+
+    await waitFor(() => expect(refetched(calls)).toEqual(Object.keys(RESPONSES).sort()))
+  })
+
+  it('refetches projects, agents and skills on a projects message', async () => {
+    const calls = countCalls()
+    const { store, emit } = setup()
+    await loadAll(store, calls)
+
+    emit('projects', {})
+
+    await waitFor(() => expect(refetched(calls)).toEqual(['agents', 'projects', 'skills']))
+  })
+
+  it('refetches events and anger on a new event', async () => {
+    const calls = countCalls()
+    const { store, emit } = setup()
+    await loadAll(store, calls)
 
     emit('event', event('/new.go'))
-    expect(
-      apiLogic.endpoints.getEvents
-        .select()(state())
-        .data?.map((e) => e.path)
-    ).toEqual(['/old.go', '/new.go'])
-    expect(apiLogic.endpoints.getEvents.select()(state()).data?.[1].isBlock).toBe(true)
 
-    await act(async () => {
-      await store.dispatch(apiLogic.endpoints.getJudgeRun.initiate('r1'))
+    await waitFor(() => expect(refetched(calls)).toEqual(['anger', 'events']))
+  })
+
+  it('refetches anger on an anger message', async () => {
+    const calls = countCalls()
+    const { store, emit } = setup()
+    await loadAll(store, calls)
+
+    emit('anger', {})
+
+    await waitFor(() => expect(refetched(calls)).toEqual(['anger']))
+  })
+
+  it('patches the open run and refetches the run list on a run message', async () => {
+    const calls = countCalls()
+    const { store, emit, state } = setup()
+    await loadAll(store, calls)
+
+    const refused = { ...runningSummary, status: 'fail', refused: true, blocking: 1 }
+    emit('run', { ...runMeta('r1', refused), project: 'github.com/acme/repo' })
+
+    expect(apiLogic.endpoints.getJudgeRun.select('r1')(state()).data?.summary).toMatchObject({
+      status: 'fail',
+      refused: true,
     })
+    await waitFor(() => expect(refetched(calls)).toEqual(['anger', 'runs']))
+  })
+
+  it('appends a run event to the open run', async () => {
+    const calls = countCalls()
+    const { store, emit, state } = setup()
+    await loadAll(store, calls)
+
     emit('run_event', {
       run_id: 'r1',
       event: {
@@ -131,77 +223,10 @@ describe('useLiveStream', () => {
         summary: 'bad',
       },
     })
+
     const run = apiLogic.endpoints.getJudgeRun.select('r1')(state()).data
     expect(run?.events).toHaveLength(1)
     expect(run?.events[0]).toMatchObject({ type: 'finding', file: 'a.go', summary: 'bad' })
-
-    emit('anger', { ...anger(3, 'grumpy'), last_violation_at: '2026-12-08T10:01:00Z' })
-    expect(apiLogic.endpoints.getAnger.select()(state()).data).toMatchObject({
-      score: 3,
-      level: 'grumpy',
-      lastViolationAt: '2026-12-08T10:01:00Z',
-    })
-
-    emit('skills', [
-      { name: 'go', description: 'd', source: 's', agent: 'claude', loaded_by: ['claude'] },
-    ])
-    expect(apiLogic.endpoints.getSkills.select()(state()).data?.[0].loadedBy).toEqual(['claude'])
-  })
-
-  it('discards stale cached state when a reconnect snapshot arrives', () => {
-    const { emit, state } = setup()
-    const snapshot = { skills: [], runs: [], anger: anger(0, 'calm') }
-    emit('snapshot', { ...snapshot, events: [event('/a.go'), event('/b.go')] })
-    emit('snapshot', { ...snapshot, events: [event('/c.go')] })
-
-    expect(
-      apiLogic.endpoints.getEvents
-        .select()(state())
-        .data?.map((e) => e.path)
-    ).toEqual(['/c.go'])
-  })
-
-  it('inserts a new run once, even when it comes twice', () => {
-    const { emit, state } = setup()
-    emit('snapshot', {
-      skills: [],
-      events: [],
-      runs: [runMeta('r1')],
-      anger: anger(0, 'calm'),
-    })
-
-    emit('run', runMeta('r2'))
-    emit('run', runMeta('r2'))
-
-    expect(
-      apiLogic.endpoints.getJudgeRuns
-        .select()(state())
-        .data?.map((r) => r.id)
-    ).toEqual(['r2', 'r1'])
-  })
-
-  it('replaces a known run with its new summary in the list and the cached detail', async () => {
-    server.use(
-      http.get('/api/judge/runs/r1', () =>
-        HttpResponse.json({ data: { meta: runMeta('r1'), events: [], summary: runningSummary } })
-      )
-    )
-    const { store, emit, state } = setup()
-    emit('snapshot', { skills: [], events: [], runs: [runMeta('r1')], anger: anger(0, 'calm') })
-    await act(async () => {
-      await store.dispatch(apiLogic.endpoints.getJudgeRun.initiate('r1'))
-    })
-
-    const refused = { ...runningSummary, status: 'fail', refused: true, blocking: 1 }
-    emit('run', runMeta('r1', refused))
-
-    const list = apiLogic.endpoints.getJudgeRuns.select()(state()).data
-    expect(list).toHaveLength(1)
-    expect(list?.[0].summary).toMatchObject({ status: 'fail', refused: true, blocking: 1 })
-    expect(apiLogic.endpoints.getJudgeRun.select('r1')(state()).data?.summary).toMatchObject({
-      status: 'fail',
-      refused: true,
-    })
   })
 
   it('does not create a run detail entry from a run_event', () => {
@@ -211,67 +236,18 @@ describe('useLiveStream', () => {
     expect(apiLogic.endpoints.getJudgeRun.select('r9')(state()).data).toBeUndefined()
   })
 
-  it('logs a malformed message and keeps applying later ones', () => {
+  it('logs a malformed message and keeps applying later ones', async () => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
-    const { emit, state } = setup()
-    emit('snapshot', { skills: [], events: [], runs: [], anger: anger(0, 'calm') })
+    const calls = countCalls()
+    const { store, emit } = setup()
+    await loadAll(store, calls)
 
     emit('event', '{not json')
     emit('run', { nope: true })
     emit('event', event('/ok.go'))
 
     expect(error).toHaveBeenCalledTimes(2)
-    expect(apiLogic.endpoints.getEvents.select()(state()).data).toHaveLength(1)
-  })
-
-  it('refetches a cached run detail after a snapshot', async () => {
-    let calls = 0
-    server.use(
-      http.get('/api/judge/runs/r1', () => {
-        calls += 1
-        return HttpResponse.json({
-          data: { meta: runMeta('r1'), events: [], summary: runningSummary },
-        })
-      })
-    )
-    const { store, emit } = setup()
-    await act(async () => {
-      store.dispatch(apiLogic.endpoints.getJudgeRun.initiate('r1'))
-    })
-    await waitFor(() => expect(calls).toBe(1))
-
-    emit('snapshot', { skills: [], events: [], runs: [], anger: anger(0, 'calm') })
-
-    await waitFor(() => expect(calls).toBe(2))
-  })
-
-  it('refetches rules, settings and projects after a snapshot', async () => {
-    const calls = { rules: 0, settings: 0, projects: 0 }
-    server.use(
-      http.get('/api/rules', () => {
-        calls.rules += 1
-        return HttpResponse.json({ data: [] })
-      }),
-      http.get('/api/settings', () => {
-        calls.settings += 1
-        return HttpResponse.json({ data: settings })
-      }),
-      http.get('/api/projects', () => {
-        calls.projects += 1
-        return HttpResponse.json({ data: { current: project, projects: [] } })
-      })
-    )
-    const { store, emit } = setup()
-    await act(async () => {
-      store.dispatch(apiLogic.endpoints.getRules.initiate())
-      store.dispatch(apiLogic.endpoints.getSettings.initiate())
-      store.dispatch(apiLogic.endpoints.getProjects.initiate())
-    })
-    await waitFor(() => expect(calls).toEqual({ rules: 1, settings: 1, projects: 1 }))
-
-    emit('snapshot', { skills: [], events: [], runs: [], anger: anger(0, 'calm') })
-
-    await waitFor(() => expect(calls).toEqual({ rules: 2, settings: 2, projects: 2 }))
+    await waitFor(() => expect(refetched(calls)).toEqual(['anger', 'events']))
   })
 
   it('logs a stream error and reconnects once the connection is closed', () => {

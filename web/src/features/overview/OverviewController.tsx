@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { useGetEventsQuery, useGetHooksQuery, useGetJudgeRunsQuery } from '@api/apiLogic'
+import { useGetAgentsQuery, useGetEventsQuery, useGetJudgeRunsQuery } from '@api/apiLogic'
+import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { toQueryState } from '@shared/utils/queryState'
 import { AngerController } from './AngerController'
 import { OverviewView } from './OverviewView'
@@ -9,13 +10,14 @@ import type { QueryState } from '@shared/utils/queryState'
 import type { LatestRunSummary } from './types'
 
 export const OverviewController = () => {
-  const hooks = useGetHooksQuery()
-  const events = useGetEventsQuery()
-  const runs = useGetJudgeRunsQuery()
+  const { queryArg } = useGlobalFilters()
+  const agents = useGetAgentsQuery()
+  const events = useGetEventsQuery(queryArg)
+  const runs = useGetJudgeRunsQuery(queryArg)
 
   const hooksState = useMemo(
-    () => toQueryState(hooks.data && hookStatuses(hooks.data), [hooks.error]),
-    [hooks.data, hooks.error]
+    () => toQueryState(agents.data && hookStatuses(agents.data), [agents.error]),
+    [agents.data, agents.error]
   )
   const eventsState = useMemo(
     () =>

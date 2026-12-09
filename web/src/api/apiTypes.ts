@@ -6,27 +6,30 @@ import type { DeepCamelCase } from '@api/utils/keys'
 export type ApiResponse<T> = { data: T }
 
 export type RuleDestination = 'repo' | 'machine'
-export type SettingsLevel = 'global' | 'project'
+// Which file a settings save writes: none when the selection has several
+// projects, or one project without a remote.
+export type EditableLevel = 'global' | 'project' | 'none'
+export type TimeRange = '24h' | '7d'
 export type AngerLevel = 'calm' | 'grumpy' | 'angry' | 'furious'
 
-type RawProject = {
-  root: string
+type RawDetectedProject = {
+  key: string
   name: string
-  config_path: string
-  repo_config_dir: string
-  state_dir: string
-  paths: string[]
+  roots: string[]
+  last_hook_at: string
+  // Keyed by agent name: the last hook each agent sent from this project.
+  agents: Record<string, string>
+  skill_count: number
+  skipped: boolean
 }
 
-type RawKnownProject = {
-  name: string
-  path: string
-  repo_slug: string
-  local_paths: string[]
-  agents: string[]
+// last_hook_at is Go's zero time when the agent never sent a hook.
+type RawAgentHealth = {
+  agent: string
+  installed: boolean
+  live: boolean
+  last_hook_at: string
 }
-
-type RawProjects = { current: RawProject; projects: RawKnownProject[] }
 
 type RawSkill = {
   name: string
@@ -35,6 +38,8 @@ type RawSkill = {
   agent: string
   loaded_by: string[]
 }
+
+type RawSkillGroup = { project: string; name: string; skills: RawSkill[] }
 
 type RawRuleFields = {
   tool: string
@@ -48,11 +53,15 @@ type RawRuleFields = {
 // a server bug the UI shows rather than guesses around.
 type RawRule = RawRuleFields & { index: number; source: RuleDestination }
 
+type RawRuleGroup = { project: string; rules: RawRule[] }
+
 type RawEvent = {
   at?: string
   time: string
   action: string
   project: string
+  // The detected project key the event's project name resolves to.
+  key: string
   session: string
   agent: string
   tool: string
@@ -92,6 +101,8 @@ type RawSettings = {
   ignore_patterns: string[]
   judge?: RawJudgeConfig
 }
+
+type RawSettingsResponse = { settings: RawSettings; editable_level: EditableLevel }
 
 type RawChecker = {
   skill: string
@@ -172,13 +183,11 @@ type RawRunSummary = {
   message?: string
 }
 
-type RawRunListItem = RawRunMeta & { summary: RawRunSummary }
+type RawRunListItem = RawRunMeta & { project: string; summary: RawRunSummary }
 
 type RawRun = { meta: RawRunMeta; events: RawRunEvent[]; summary: RawRunSummary }
 
 type RawAnger = {
-  // The project the anger was computed for, so a project switch is not read as new activity.
-  project_root: string
   score: number
   level: AngerLevel
   next: number
@@ -186,33 +195,43 @@ type RawAnger = {
   last_pass_at?: string
 }
 
-export type Projects = DeepCamelCase<RawProjects>
-export type ProjectInfo = DeepCamelCase<RawProject>
+export type DetectedProject = DeepCamelCase<Omit<RawDetectedProject, 'agents'>> & {
+  agents: RawDetectedProject['agents']
+}
+export type AgentHealth = DeepCamelCase<RawAgentHealth>
 export type Skill = DeepCamelCase<RawSkill>
+export type SkillGroup = DeepCamelCase<RawSkillGroup>
 export type Rule = DeepCamelCase<RawRule>
+export type RuleGroup = DeepCamelCase<RawRuleGroup>
 export type RuleFields = DeepCamelCase<RawRuleFields>
 export type AngerEvent = DeepCamelCase<RawEvent>
 export type Settings = DeepCamelCase<RawSettings>
+export type SettingsResponse = DeepCamelCase<RawSettingsResponse>
 export type RunMeta = DeepCamelCase<RawRunMeta>
 export type RunEvent = DeepCamelCase<RawRunEvent>
 export type RunSummary = DeepCamelCase<RawRunSummary>
 export type RunListItem = DeepCamelCase<RawRunListItem>
 export type Run = DeepCamelCase<RawRun>
 export type Anger = DeepCamelCase<RawAnger>
-export type HookHealth = Record<string, boolean>
 
+// An empty list selects everything.
+export type FilterArg = { projects: string[]; agents: string[]; range: TimeRange }
+export type ProjectsArg = Pick<FilterArg, 'projects'>
+
+// projects and anger only say what changed; the client refetches.
 export type StreamMessages = {
-  snapshot: { skills: Skill[]; events: AngerEvent[]; runs: RunListItem[]; anger: Anger }
+  snapshot: { runsDirReady: boolean }
+  projects: Record<string, never>
   event: AngerEvent
-  skills: Skill[]
   run: RunListItem
   run_event: { runId: string; event: RunEvent }
-  anger: Anger
+  anger: Record<string, never>
 }
 
 export type StreamMessageName = keyof StreamMessages
 
-export type AddRuleArg = { rule: RuleFields; destination: RuleDestination }
+export type SetProjectSkippedArg = { key: string; skipped: boolean }
+export type AddRuleArg = { project: string; rule: RuleFields; destination: RuleDestination }
 export type UpdateRuleArg = AddRuleArg & { index: number }
-export type DeleteRuleArg = { index: number; destination: RuleDestination }
-export type UpdateSettingsArg = { settings: Settings; level: SettingsLevel }
+export type DeleteRuleArg = { project: string; index: number; destination: RuleDestination }
+export type UpdateSettingsArg = ProjectsArg & { settings: Settings }

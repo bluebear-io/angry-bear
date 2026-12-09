@@ -4,7 +4,6 @@ export default {
   Grumpy: (
     <AngerView
       anger={{
-        projectRoot: '/work/api',
         score: 3,
         level: 'grumpy',
         next: 5,

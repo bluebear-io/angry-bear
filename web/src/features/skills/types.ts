@@ -3,6 +3,8 @@ import type { Rule, RuleDestination, Skill } from '@api/apiTypes'
 export type SkillScope = 'project' | 'global'
 
 export type SkillRow = {
+  // The detected project key the skill was listed for.
+  project: string
   name: string
   description: string
   scope: SkillScope
@@ -12,7 +14,7 @@ export type SkillRow = {
   loadedBy: string[]
 }
 
-export type SkillDetail = { skill: Skill; rules: Rule[] }
+export type SkillDetail = { project: string; skill: Skill; rules: Rule[] }
 
 export type RuleDraft = {
   tool: string

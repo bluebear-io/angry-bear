@@ -1,63 +1,52 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  useGetHooksQuery,
-  useGetProjectsQuery,
-  useGetSettingsQuery,
-  useSelectProjectMutation,
-  useUpdateSettingsMutation,
-} from '@api/apiLogic'
+import { useGetAgentsQuery, useGetSettingsQuery, useUpdateSettingsMutation } from '@api/apiLogic'
+import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { errorMessage, toQueryState } from '@shared/utils/queryState'
 import { SettingsView } from './SettingsView'
 import { draftFromSettings, isDraftChanged, isDraftValid, settingsFromDraft } from './utils'
-import type { SettingsLevel } from '@api/apiTypes'
 import type { SettingsDraft } from './types'
 
 const ALL_AGENTS = '*'
 
 export const SettingsController = () => {
-  const settings = useGetSettingsQuery()
-  const projects = useGetProjectsQuery()
-  const hooks = useGetHooksQuery()
+  const { queryArg } = useGlobalFilters()
+  const selection = useMemo(() => ({ projects: queryArg.projects }), [queryArg.projects])
+  const settings = useGetSettingsQuery(selection)
+  const agents = useGetAgentsQuery()
   const [updateSettings, update] = useUpdateSettingsMutation()
-  const [selectProject, checkout] = useSelectProjectMutation()
 
   const [draft, setDraft] = useState<SettingsDraft | null>(null)
-  const [level, setLevel] = useState<SettingsLevel>('project')
+
+  const saved = settings.data?.settings
+  const level = settings.data?.editableLevel ?? 'none'
 
   useEffect(() => {
-    if (settings.data) setDraft(draftFromSettings(settings.data))
-  }, [settings.data])
+    if (saved) setDraft(draftFromSettings(saved))
+  }, [saved])
 
   const state = useMemo(
-    () => toQueryState(settings.data && draft ? null : undefined, [settings.error]),
-    [settings.data, draft, settings.error]
+    () => toQueryState(saved && draft ? null : undefined, [settings.error]),
+    [saved, draft, settings.error]
   )
 
   const agentOptions = useMemo(() => {
-    const known = [ALL_AGENTS, ...Object.keys(hooks.data ?? {}).sort()]
+    const known = [ALL_AGENTS, ...(agents.data ?? []).map((health) => health.agent).sort()]
     const current = draft?.defaultAgent
     return current === undefined || known.includes(current) ? known : [...known, current]
-  }, [hooks.data, draft?.defaultAgent])
+  }, [agents.data, draft?.defaultAgent])
 
   const handleDraftChange = (patch: Partial<SettingsDraft>) => {
     update.reset()
     setDraft((current) => (current ? { ...current, ...patch } : current))
   }
 
-  const handleLevelChange = (next: SettingsLevel) => {
-    update.reset()
-    setLevel(next)
-  }
-
-  const handleCheckoutChange = (root: string) => selectProject({ root })
-
   const handleSave = () => {
-    if (!settings.data || !draft) return
-    updateSettings({ settings: settingsFromDraft(settings.data, draft), level })
+    if (!saved || !draft) return
+    updateSettings({ projects: selection.projects, settings: settingsFromDraft(saved, draft) })
   }
 
   const canSave = Boolean(
-    settings.data && draft && isDraftValid(draft) && isDraftChanged(draft, settings.data)
+    level !== 'none' && saved && draft && isDraftValid(draft) && isDraftChanged(draft, saved)
   )
 
   return (
@@ -65,17 +54,12 @@ export const SettingsController = () => {
       settings={state}
       draft={draft ?? { skillTtlMinutes: '', stateTtlHours: '', defaultAgent: ALL_AGENTS }}
       level={level}
-      projectRoot={projects.data?.current.root ?? ''}
-      checkoutPaths={projects.data?.current.paths ?? []}
       agentOptions={agentOptions}
       canSave={canSave}
       saving={update.isLoading}
       saved={update.isSuccess}
       saveError={update.isError ? errorMessage(update.error) : undefined}
-      checkoutError={checkout.isError ? errorMessage(checkout.error) : undefined}
-      onLevelChange={handleLevelChange}
       onDraftChange={handleDraftChange}
-      onCheckoutChange={handleCheckoutChange}
       onSave={handleSave}
     />
   )

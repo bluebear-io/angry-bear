@@ -5,6 +5,7 @@ import type { SkillRow } from './types'
 
 const rows: SkillRow[] = [
   {
+    project: 'github.com/bluebear-io/angry-bear',
     name: 'go-coding-standards',
     description: 'Go coding standards for BlueDen repositories.',
     scope: 'project',
@@ -14,6 +15,7 @@ const rows: SkillRow[] = [
     loadedBy: ['claude'],
   },
   {
+    project: 'github.com/bluebear-io/angry-bear',
     name: 'a-skill-with-an-extremely-long-name-that-has-to-be-clipped-to-fit',
     description:
       'A description long enough that it must be clipped inside its flexible column instead of growing the row, so the table keeps a stable layout.',

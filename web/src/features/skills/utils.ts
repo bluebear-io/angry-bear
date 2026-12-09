@@ -1,9 +1,16 @@
 import { ALL_AGENTS } from './consts'
-import type { AddRuleArg, Rule, RuleDestination, Skill } from '@api/apiTypes'
+import type {
+  AddRuleArg,
+  DetectedProject,
+  Rule,
+  RuleDestination,
+  RuleGroup,
+  SkillGroup,
+} from '@api/apiTypes'
 import type { RuleDraft, SkillRow, SkillScope } from './types'
 
-export const scopeOf = (source: string, projectRoot: string): SkillScope =>
-  projectRoot !== '' && (source === projectRoot || source.startsWith(`${projectRoot}/`))
+export const scopeOf = (source: string, projectRoots: string[]): SkillScope =>
+  projectRoots.some((root) => source === root || source.startsWith(`${root}/`))
     ? 'project'
     : 'global'
 
@@ -21,19 +28,28 @@ export const destinationOf = (rule: Rule): RuleDestination | undefined => {
 }
 
 // Project skills first, like the terminal's PROJECT and GLOBAL sections.
-export const buildSkillRows = (skills: Skill[], rules: Rule[], projectRoot: string): SkillRow[] =>
-  skills
-    .map((skill): SkillRow => {
-      const own = rules.filter((rule) => rule.skill === skill.name)
-      return {
-        name: skill.name,
-        description: skill.description,
-        scope: scopeOf(skill.source, projectRoot),
-        agent: skill.agent,
-        ruleCount: own.length,
-        hasRepoRule: own.some((rule) => destinationOf(rule) === 'repo'),
-        loadedBy: skill.loadedBy,
-      }
+export const buildSkillRows = (
+  groups: SkillGroup[],
+  ruleGroups: RuleGroup[],
+  projects: DetectedProject[]
+): SkillRow[] =>
+  groups
+    .flatMap((group) => {
+      const roots = projects.find((project) => project.key === group.project)?.roots ?? []
+      const rules = ruleGroups.find((ruleGroup) => ruleGroup.project === group.project)?.rules ?? []
+      return group.skills.map((skill): SkillRow => {
+        const own = rules.filter((rule) => rule.skill === skill.name)
+        return {
+          project: group.project,
+          name: skill.name,
+          description: skill.description,
+          scope: scopeOf(skill.source, roots),
+          agent: skill.agent,
+          ruleCount: own.length,
+          hasRepoRule: own.some((rule) => destinationOf(rule) === 'repo'),
+          loadedBy: skill.loadedBy,
+        }
+      })
     })
     .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'project' ? -1 : 1))
 
@@ -55,9 +71,10 @@ export const draftFromRule = (rule: Rule, destination: RuleDestination): RuleDra
 
 export const isDraftValid = (draft: RuleDraft): boolean => draft.path.trim() !== ''
 
-export const ruleArgFromDraft = (skill: string, draft: RuleDraft): AddRuleArg => {
+export const ruleArgFromDraft = (project: string, skill: string, draft: RuleDraft): AddRuleArg => {
   const command = draft.command.trim()
   return {
+    project,
     rule: {
       tool: draft.tool,
       path: draft.path.trim(),

@@ -22,7 +22,11 @@ export const SkillsView = ({ skills }: SkillsViewProps) => (
       isEmpty={(rows) => rows.length === 0}
     >
       {(rows) => (
-        <DataTableView columns={SKILL_COLUMNS} rows={rows} getRowKey={(row) => row.name} />
+        <DataTableView
+          columns={SKILL_COLUMNS}
+          rows={rows}
+          getRowKey={(row) => `${row.project}/${row.name}`}
+        />
       )}
     </QueryStateView>
   </div>

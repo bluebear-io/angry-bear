@@ -15,7 +15,7 @@ import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { StateMessageView } from '@components/composite/display/StateMessageView'
 import { SETTING_DESCRIPTIONS } from './consts'
 import type { ReactNode } from 'react'
-import type { SettingsLevel } from '@api/apiTypes'
+import type { EditableLevel } from '@api/apiTypes'
 import type { QueryState } from '@shared/utils/queryState'
 import type { SettingsDraft } from './types'
 
@@ -23,18 +23,13 @@ export type SettingsViewProps = {
   // Ready carries no data: the form edits `draft`.
   settings: QueryState<null>
   draft: SettingsDraft
-  level: SettingsLevel
-  projectRoot: string
-  checkoutPaths: string[]
+  level: EditableLevel
   agentOptions: string[]
   canSave: boolean
   saving: boolean
   saved: boolean
   saveError: string | undefined
-  checkoutError: string | undefined
-  onLevelChange: (level: SettingsLevel) => void
   onDraftChange: (patch: Partial<SettingsDraft>) => void
-  onCheckoutChange: (root: string) => void
   onSave: () => void
 }
 
@@ -42,17 +37,12 @@ export const SettingsView = ({
   settings,
   draft,
   level,
-  projectRoot,
-  checkoutPaths,
   agentOptions,
   canSave,
   saving,
   saved,
   saveError,
-  checkoutError,
-  onLevelChange,
   onDraftChange,
-  onCheckoutChange,
   onSave,
 }: SettingsViewProps) => {
   const renderField = (id: string, label: string, description: string, control: ReactNode) => (
@@ -83,50 +73,13 @@ export const SettingsView = ({
       />
     )
 
-  const renderLevelToggle = () => (
-    <div className="flex items-center gap-2">
-      <Text variant="bodySmall" color="muted">
-        Saving to
-      </Text>
-      {(['project', 'global'] as const).map((option) => (
-        <Button
-          key={option}
-          size="sm"
-          variant={option === level ? 'default' : 'outline'}
-          aria-pressed={option === level}
-          onClick={() => onLevelChange(option)}
-        >
-          {option}
-        </Button>
-      ))}
-    </div>
+  const renderLevel = () => (
+    <Text variant="bodySmall" color="muted">
+      {level === 'none'
+        ? 'Select no project, or one project with a remote, to edit settings.'
+        : `Saving to the ${level} config.`}
+    </Text>
   )
-
-  const renderProjectRoot = () =>
-    checkoutPaths.length > 1
-      ? renderField(
-          'setting-project-root',
-          'Project root',
-          SETTING_DESCRIPTIONS.projectRoot,
-          <Select value={projectRoot} onValueChange={onCheckoutChange}>
-            <SelectTrigger id="setting-project-root" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {checkoutPaths.map((path) => (
-                <SelectItem key={path} value={path}>
-                  {path}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )
-      : renderField(
-          'setting-project-root',
-          'Project root',
-          SETTING_DESCRIPTIONS.projectRootReadonly,
-          <Input id="setting-project-root" value={projectRoot} readOnly />
-        )
 
   const renderForm = () => (
     <Card>
@@ -134,9 +87,7 @@ export const SettingsView = ({
         <CardTitle>Configuration</CardTitle>
       </CardHeader>
       <CardContent className="flex max-w-xl flex-col gap-5">
-        {renderLevelToggle()}
-        {level === 'project' && renderProjectRoot()}
-        {checkoutError && <StateMessageView kind="error" message={checkoutError} />}
+        {renderLevel()}
         {renderNumberField(
           'setting-skill-ttl',
           'Skill TTL (minutes)',

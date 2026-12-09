@@ -16,18 +16,30 @@ const rule = (skill: string, index: number, source = 'repo') => ({
 
 const newRule = { tool: 'Edit', path: '**/*.ts', skill: 'ts', agent: 'claude' }
 
+const PROJECT = 'github.com/acme/api'
+const OTHER = 'github.com/acme/web'
+const ALL = { projects: [] }
+const otherGroup = { project: OTHER, rules: [rule('web', 0)] }
+const group = (rules: unknown[]) => ({ data: { project: PROJECT, rules } })
+
 const setup = async (initial = [rule('go', 0)]) => {
-  server.use(http.get('/api/rules', () => HttpResponse.json({ data: initial })))
+  server.use(
+    http.get('/api/rules', () =>
+      HttpResponse.json({ data: [{ project: PROJECT, rules: initial }, otherGroup] })
+    )
+  )
   const store = makeStore()
   store.dispatch(setToken('tok'))
-  await store.dispatch(apiLogic.endpoints.getRules.initiate()).unwrap()
-  const rules = () => apiLogic.endpoints.getRules.select()(store.getState()).data
-  return { store, rules }
+  await store.dispatch(apiLogic.endpoints.getRules.initiate(ALL)).unwrap()
+  const groups = () => apiLogic.endpoints.getRules.select(ALL)(store.getState()).data
+  const rules = () => groups()?.find((g) => g.project === PROJECT)?.rules
+  const others = () => groups()?.find((g) => g.project === OTHER)
+  return { store, rules, others }
 }
 
 describe('rule mutations', () => {
   it('patches optimistically, then adopts the server list', async () => {
-    const { store, rules } = await setup()
+    const { store, rules, others } = await setup()
     let seen: { body: unknown; token: string | null } | undefined
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -35,12 +47,12 @@ describe('rule mutations', () => {
       http.post('/api/rules', async ({ request }) => {
         seen = { body: await request.json(), token: request.headers.get('X-Angry-Bear-Token') }
         await gate
-        return HttpResponse.json({ data: [rule('go', 0), rule('ts', 1, 'repo')] })
+        return HttpResponse.json(group([rule('go', 0), rule('ts', 1, 'repo')]))
       })
     )
 
     const pending = store.dispatch(
-      apiLogic.endpoints.addRule.initiate({ rule: newRule, destination: 'repo' })
+      apiLogic.endpoints.addRule.initiate({ project: PROJECT, rule: newRule, destination: 'repo' })
     )
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(rules()?.map((r) => r.skill)).toEqual(['go', 'ts'])
@@ -48,7 +60,11 @@ describe('rule mutations', () => {
     release()
     await pending.unwrap()
     expect(rules()).toEqual([rule('go', 0), rule('ts', 1)])
-    expect(seen).toEqual({ body: { rule: newRule, destination: 'repo' }, token: 'tok' })
+    expect(others()).toEqual(otherGroup)
+    expect(seen).toEqual({
+      body: { project: PROJECT, rule: newRule, destination: 'repo' },
+      token: 'tok',
+    })
   })
 
   it('rolls back an add when the server fails', async () => {
@@ -58,7 +74,7 @@ describe('rule mutations', () => {
     )
 
     const result = await store.dispatch(
-      apiLogic.endpoints.addRule.initiate({ rule: newRule, destination: 'repo' })
+      apiLogic.endpoints.addRule.initiate({ project: PROJECT, rule: newRule, destination: 'repo' })
     )
 
     expect(result.error).toMatchObject({ status: 500 })
@@ -70,14 +86,21 @@ describe('rule mutations', () => {
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
     server.use(
-      http.put('/api/rules/0', async () => {
+      http.put('/api/rules/0', async ({ request }) => {
         await gate
-        return HttpResponse.json({ data: [{ ...rule('ts', 0, 'machine') }] })
+        if (new URL(request.url).searchParams.get('project') !== PROJECT)
+          return HttpResponse.json({ error: 'project is required' }, { status: 400 })
+        return HttpResponse.json(group([rule('ts', 0, 'machine')]))
       })
     )
 
     const pending = store.dispatch(
-      apiLogic.endpoints.updateRule.initiate({ index: 0, rule: newRule, destination: 'machine' })
+      apiLogic.endpoints.updateRule.initiate({
+        project: PROJECT,
+        index: 0,
+        rule: newRule,
+        destination: 'machine',
+      })
     )
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(rules()).toEqual([{ ...newRule, index: 0, source: 'machine' }])
@@ -94,7 +117,12 @@ describe('rule mutations', () => {
     )
 
     await store.dispatch(
-      apiLogic.endpoints.updateRule.initiate({ index: 0, rule: newRule, destination: 'machine' })
+      apiLogic.endpoints.updateRule.initiate({
+        project: PROJECT,
+        index: 0,
+        rule: newRule,
+        destination: 'machine',
+      })
     )
 
     expect(rules()).toEqual([rule('go', 0)])
@@ -112,7 +140,7 @@ describe('rule mutations', () => {
     )
 
     const pending = store.dispatch(
-      apiLogic.endpoints.deleteRule.initiate({ index: 1, destination: 'repo' })
+      apiLogic.endpoints.deleteRule.initiate({ project: PROJECT, index: 1, destination: 'repo' })
     )
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(rules()?.map((r) => [r.index, r.skill])).toEqual([

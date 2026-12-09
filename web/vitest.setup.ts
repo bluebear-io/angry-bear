@@ -15,6 +15,7 @@ globalThis.Request = class extends NodeRequest {
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
+  sessionStorage.clear()
   cleanup()
 })
 afterAll(() => server.close())

@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   useAddRuleMutation,
   useDeleteRuleMutation,
-  useGetHooksQuery,
+  useGetAgentsQuery,
   useGetRulesQuery,
   useGetSettingsQuery,
   useGetSkillsQuery,
   useUpdateRuleMutation,
 } from '@api/apiLogic'
+import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { errorMessage, toQueryState } from '@shared/utils/queryState'
 import { SkillDetailView } from './SkillDetailView'
 import { ALL_AGENTS } from '../consts'
@@ -23,10 +24,11 @@ export type SkillDetailControllerProps = {
 const CLOSED: RuleEditorState = { mode: 'closed' }
 
 export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
-  const skills = useGetSkillsQuery()
-  const rules = useGetRulesQuery()
-  const hooks = useGetHooksQuery()
-  const settings = useGetSettingsQuery()
+  const { queryArg } = useGlobalFilters()
+  const skills = useGetSkillsQuery(queryArg)
+  const rules = useGetRulesQuery({ projects: queryArg.projects })
+  const agents = useGetAgentsQuery()
+  const settings = useGetSettingsQuery({ projects: queryArg.projects })
   const [addRule, { isLoading: adding, isSuccess: added, error: addError, reset: resetAdd }] =
     useAddRuleMutation()
   const [
@@ -41,16 +43,27 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
   const detail = useMemo((): QueryState<SkillDetail | null> => {
     if (!skills.data || !rules.data)
       return toQueryState<SkillDetail | null>(undefined, [skills.error, rules.error])
-    const skill = skills.data.find((candidate) => candidate.name === name)
-    return toQueryState(
-      skill ? { skill, rules: rules.data.filter((rule) => rule.skill === name) } : null,
+    // The first project that lists the skill; choosing among several is the Skills page's job.
+    const group = skills.data.find((candidate) =>
+      candidate.skills.some((skill) => skill.name === name)
+    )
+    const skill = group?.skills.find((candidate) => candidate.name === name)
+    if (!group || !skill) return toQueryState<SkillDetail | null>(null, [])
+    const projectRules =
+      rules.data.find((ruleGroup) => ruleGroup.project === group.project)?.rules ?? []
+    return toQueryState<SkillDetail | null>(
+      {
+        project: group.project,
+        skill,
+        rules: projectRules.filter((rule) => rule.skill === name),
+      },
       []
     )
   }, [skills.data, rules.data, skills.error, rules.error, name])
 
   const agentOptions = useMemo(
-    () => [ALL_AGENTS, ...Object.keys(hooks.data ?? {}).sort()],
-    [hooks.data]
+    () => [ALL_AGENTS, ...(agents.data ?? []).map((health) => health.agent).sort()],
+    [agents.data]
   )
 
   useEffect(() => {
@@ -69,7 +82,10 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
   const handleAdd = () => {
     clearMutationState()
     setDeletion(null)
-    setEditor({ mode: 'add', draft: newDraft(settings.data?.defaultAgent ?? ALL_AGENTS) })
+    setEditor({
+      mode: 'add',
+      draft: newDraft(settings.data?.settings.defaultAgent ?? ALL_AGENTS),
+    })
   }
 
   const handleEdit = (rule: Rule) => {
@@ -86,8 +102,8 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
     )
 
   const handleSubmit = () => {
-    if (editor.mode === 'closed') return
-    const arg = ruleArgFromDraft(name, editor.draft)
+    if (editor.mode === 'closed' || detail.kind !== 'ready' || !detail.data) return
+    const arg = ruleArgFromDraft(detail.data.project, name, editor.draft)
     if (editor.mode === 'add') addRule(arg)
     else updateRule({ ...arg, index: editor.index })
   }
@@ -105,8 +121,8 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
 
   const handleDeleteConfirm = () => {
     const destination = deletion && destinationOf(deletion)
-    if (!deletion || !destination) return
-    deleteRule({ index: deletion.index, destination })
+    if (!deletion || !destination || detail.kind !== 'ready' || !detail.data) return
+    deleteRule({ project: detail.data.project, index: deletion.index, destination })
     setDeletion(null)
   }
 

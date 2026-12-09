@@ -1,10 +1,10 @@
 import { runOutcome } from '@components/composite/display/judgeFlow'
-import type { AngerEvent, HookHealth, RunListItem } from '@api/apiTypes'
+import type { AgentHealth, AngerEvent, RunListItem } from '@api/apiTypes'
 import type { HookStatus, LatestRunSummary } from './types'
 
-export const hookStatuses = (health: HookHealth): HookStatus[] =>
-  Object.entries(health)
-    .map(([agent, installed]) => ({ agent, installed }))
+export const hookStatuses = (agents: AgentHealth[]): HookStatus[] =>
+  agents
+    .map(({ agent, installed }) => ({ agent, installed }))
     .sort((a, b) => a.agent.localeCompare(b.agent))
 
 // The event cache is oldest first; the overview shows the newest first.

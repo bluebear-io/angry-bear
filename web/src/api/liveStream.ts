@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { apiLogic, MAX_CACHED_EVENTS } from '@api/apiLogic'
+import { apiLogic } from '@api/apiLogic'
 import { camelizeKeys } from '@api/utils/keys'
 import { useAppDispatch } from '@store/hooks'
 import { logger } from '@shared/utils/logger'
@@ -10,8 +10,8 @@ const STREAM_URL = '/api/stream'
 
 const MESSAGE_NAMES = [
   'snapshot',
+  'projects',
   'event',
-  'skills',
   'run',
   'run_event',
   'anger',
@@ -24,12 +24,9 @@ const hasString = (value: unknown, key: string): boolean =>
 
 // Cheap shape guards: enough to reject a message that would corrupt the cache.
 const isValid: { [N in StreamMessageName]: (value: unknown) => boolean } = {
-  snapshot: (v) =>
-    isObject(v) &&
-    ['skills', 'events', 'runs'].every((k) => Array.isArray((v as Record<string, unknown>)[k])) &&
-    isObject((v as Record<string, unknown>).anger),
+  snapshot: (v) => isObject(v) && typeof (v as Record<string, unknown>).runsDirReady === 'boolean',
+  projects: (v) => isObject(v) && !Array.isArray(v),
   event: (v) => isObject(v) && !Array.isArray(v),
-  skills: (v) => Array.isArray(v),
   run: (v) => hasString(v, 'id') && isObject((v as Record<string, unknown>).summary),
   run_event: (v) => hasString(v, 'runId') && isObject((v as Record<string, unknown>).event),
   anger: (v) => isObject(v) && !Array.isArray(v),
@@ -63,51 +60,41 @@ const applyMessage = <N extends StreamMessageName>(
   const kind: StreamMessageName = name
   switch (kind) {
     case 'snapshot': {
-      const snapshot = message as StreamMessages['snapshot']
+      // Anything may have changed while disconnected; the snapshot carries no data.
       dispatch(
-        util.upsertQueryEntries([
-          { endpointName: 'getSkills', arg: undefined, value: snapshot.skills },
-          { endpointName: 'getEvents', arg: undefined, value: snapshot.events },
-          { endpointName: 'getJudgeRuns', arg: undefined, value: snapshot.runs },
-          { endpointName: 'getAnger', arg: undefined, value: snapshot.anger },
+        util.invalidateTags([
+          'Projects',
+          'Agents',
+          'Skills',
+          'Rules',
+          'Settings',
+          'Events',
+          'Runs',
+          'RunDetail',
+          'Anger',
         ])
       )
-      // A run's events may have been missed while disconnected, and another tab
-      // may have switched project: the snapshot does not carry rules, settings
-      // or the project list.
-      dispatch(util.invalidateTags(['RunDetail', 'ProjectState']))
       return
     }
+    case 'projects': {
+      dispatch(util.invalidateTags(['Projects', 'Agents', 'Skills']))
+      return
+    }
+    // A delta can overlap a refetch already under way, so filtered lists are
+    // refetched rather than merged.
     case 'event': {
-      const event = message as StreamMessages['event']
-      dispatch(
-        util.updateQueryData('getEvents', undefined, (draft) => {
-          draft.push(event)
-          if (draft.length > MAX_CACHED_EVENTS) draft.splice(0, draft.length - MAX_CACHED_EVENTS)
-        })
-      )
-      return
-    }
-    case 'skills': {
-      const skills = message as StreamMessages['skills']
-      dispatch(util.updateQueryData('getSkills', undefined, () => skills))
+      dispatch(util.invalidateTags(['Events', 'Anger']))
       return
     }
     case 'run': {
       const run = message as StreamMessages['run']
       // A known run comes again when its verdict lands, with its new summary.
       dispatch(
-        util.updateQueryData('getJudgeRuns', undefined, (draft) => {
-          const index = draft.findIndex((existing) => existing.id === run.id)
-          if (index === -1) draft.unshift(run)
-          else draft[index] = run
-        })
-      )
-      dispatch(
         util.updateQueryData('getJudgeRun', run.id, (draft) => {
           draft.summary = run.summary
         })
       )
+      dispatch(util.invalidateTags(['Runs', 'Anger']))
       return
     }
     case 'run_event': {
@@ -117,11 +104,11 @@ const applyMessage = <N extends StreamMessageName>(
           draft.events.push(event)
         })
       )
+      dispatch(util.invalidateTags(['Runs', 'Anger']))
       return
     }
     case 'anger': {
-      const anger = message as StreamMessages['anger']
-      dispatch(util.updateQueryData('getAnger', undefined, () => anger))
+      dispatch(util.invalidateTags(['Anger']))
       return
     }
     default: {
@@ -134,7 +121,7 @@ const applyMessage = <N extends StreamMessageName>(
 const RECONNECT_DELAY_MS = 3000
 
 // One EventSource for the whole app. On every (re)connect the server sends a
-// full snapshot first, which replaces the cached state before deltas apply.
+// snapshot first, and every cached query refetches.
 export const useLiveStream = (): void => {
   const dispatch = useAppDispatch()
 

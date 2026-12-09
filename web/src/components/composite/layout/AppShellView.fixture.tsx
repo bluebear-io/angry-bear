@@ -15,6 +15,7 @@ export default {
             ]}
           />
         }
+        filterBar={<Text variant="caption">Filter bar</Text>}
       >
         <Text>Page content</Text>
       </AppShellView>

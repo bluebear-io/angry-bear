@@ -11,7 +11,13 @@ describe('judge runs', () => {
         <JudgeRunsView
           runs={{
             kind: 'ready',
-            data: [{ ...SAMPLE_RUN_META, summary: { ...REFUSED_SUMMARY, totalCost: 0.62 } }],
+            data: [
+              {
+                ...SAMPLE_RUN_META,
+                project: 'github.com/bluebear-io/angry-bear',
+                summary: { ...REFUSED_SUMMARY, totalCost: 0.62 },
+              },
+            ],
           }}
         />
       </FixtureRouter>

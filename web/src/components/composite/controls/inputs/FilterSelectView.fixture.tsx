@@ -9,7 +9,12 @@ const Demo = () => {
       id="agent"
       label="Agent"
       value={value}
-      options={['claude', 'cursor']}
+      options={[
+        { value: 'claude', label: 'claude' },
+        { value: 'cursor', label: 'cursor' },
+        { value: 'codex', label: 'codex (skipped)', disabled: true },
+      ]}
+      allLabel="All"
       onChange={setValue}
     />
   )

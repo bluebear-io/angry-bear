@@ -22,6 +22,7 @@ const props: SkillDetailViewProps = {
   detail: {
     kind: 'ready',
     data: {
+      project: 'github.com/bluebear-io/angry-bear',
       skill: {
         name: 'go',
         description: 'Go coding standards.',
@@ -67,7 +68,13 @@ export default {
   Editing: inRouter(<SkillDetailView {...props} editor={{ mode: 'edit', index: 0, draft }} />),
   ConfirmingDelete: inRouter(<SkillDetailView {...props} deletion={rules[0]} />),
   NoRules: inRouter(
-    <SkillDetailView {...props} detail={{ kind: 'ready', data: { skill, rules: [] } }} />
+    <SkillDetailView
+      {...props}
+      detail={{
+        kind: 'ready',
+        data: { project: 'github.com/bluebear-io/angry-bear', skill, rules: [] },
+      }}
+    />
   ),
   NotFound: inRouter(<SkillDetailView {...props} detail={{ kind: 'ready', data: null }} />),
   Loading: inRouter(<SkillDetailView {...props} detail={{ kind: 'loading' }} />),

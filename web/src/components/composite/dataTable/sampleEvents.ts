@@ -4,6 +4,7 @@ const base: AngerEvent = {
   time: '10:42:07',
   action: 'ALLOW',
   project: 'angry-bear',
+  key: 'github.com/bluebear-io/angry-bear',
   session: 'a1b2c3d4',
   agent: 'claude',
   tool: 'Edit',

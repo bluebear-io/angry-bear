@@ -1,27 +1,77 @@
 import { apiBase } from '@api/apiBase'
 import { logger } from '@shared/utils/logger'
-import type { Rule } from '@api/apiTypes'
-
-// An event list is bounded server-side; the live stream keeps the same bound.
-export const MAX_CACHED_EVENTS = 500
+import type { Rule, RuleGroup } from '@api/apiTypes'
 
 const withIndexes = (rules: Rule[]): Rule[] => rules.map((rule, index) => ({ ...rule, index }))
 
+type RulesRecipe = (rules: Rule[]) => Rule[]
+
+type RuleMutationApi = {
+  dispatch: (action: unknown) => unknown
+  getState: () => unknown
+  queryFulfilled: Promise<{ data: RuleGroup }>
+}
+
+// A rule edit touches one project; every cached rules list that holds that
+// project's group is patched, then replaced with the server's group.
+const editRules = async (
+  { dispatch, getState, queryFulfilled }: RuleMutationApi,
+  project: string,
+  recipe: RulesRecipe,
+  failure: string
+): Promise<void> => {
+  const { util } = apiBase
+  const args = util.selectCachedArgsForQuery(
+    getState() as Parameters<typeof util.selectCachedArgsForQuery>[0],
+    'getRules'
+  )
+  const patchGroup = (update: RulesRecipe) =>
+    args.map(
+      (arg) =>
+        dispatch(
+          util.updateQueryData('getRules', arg, (draft) => {
+            const group = draft.find((candidate) => candidate.project === project)
+            if (group) group.rules = update(group.rules)
+          })
+        ) as { undo: () => void }
+    )
+  const patches = patchGroup(recipe)
+  try {
+    const { data } = await queryFulfilled
+    patchGroup(() => data.rules)
+  } catch (error) {
+    for (const patch of patches) patch.undo()
+    logger.error(failure, error)
+  }
+}
+
 export const apiLogic = apiBase.enhanceEndpoints({
-  addTagTypes: ['Projects', 'ProjectData', 'Anger', 'Runs', 'RunDetail', 'ProjectState'],
+  addTagTypes: [
+    'Projects',
+    'Agents',
+    'Events',
+    'Runs',
+    'RunDetail',
+    'Anger',
+    'Skills',
+    'Rules',
+    'Settings',
+  ],
   endpoints: {
-    getProjects: { providesTags: ['Projects', 'ProjectState'] },
-    selectProject: { invalidatesTags: ['Projects', 'ProjectData'] },
-    getSkills: { providesTags: ['ProjectData'] },
-    getRules: { providesTags: ['ProjectData', 'ProjectState'] },
-    getEvents: { providesTags: ['ProjectData'] },
-    getSettings: { providesTags: ['ProjectData', 'ProjectState'] },
-    getJudgeRuns: { providesTags: ['ProjectData', 'Runs'] },
-    getJudgeRun: {
-      providesTags: (_result, _error, id) => ['ProjectData', { type: 'RunDetail', id }],
+    getProjects: { providesTags: ['Projects'] },
+    getAgents: { providesTags: ['Agents'] },
+    // Skipping a project hides its data from every filtered view.
+    setProjectSkipped: {
+      invalidatesTags: ['Projects', 'Skills', 'Rules', 'Settings', 'Events', 'Runs', 'Anger'],
     },
+    getSkills: { providesTags: ['Skills'] },
+    getRules: { providesTags: ['Rules'] },
+    getEvents: { providesTags: ['Events'] },
+    getSettings: { providesTags: ['Settings'] },
+    getJudgeRuns: { providesTags: ['Runs'] },
+    getJudgeRun: { providesTags: (_result, _error, id) => [{ type: 'RunDetail', id }] },
     getAnger: {
-      providesTags: ['ProjectData', 'Anger'],
+      providesTags: ['Anger'],
       // Logged here, once per request, rather than by each bear that reads the query.
       onQueryStarted: async (_arg, { queryFulfilled }) => {
         try {
@@ -31,80 +81,52 @@ export const apiLogic = apiBase.enhanceEndpoints({
         }
       },
     },
-
     addRule: {
-      onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
-        const patch = dispatch(
-          apiBase.util.updateQueryData('getRules', undefined, (draft) => {
-            draft.push({ ...arg.rule, index: draft.length, source: arg.destination })
-          })
-        )
-        try {
-          const { data } = await queryFulfilled
-          dispatch(apiBase.util.updateQueryData('getRules', undefined, () => data))
-        } catch (error) {
-          patch.undo()
-          logger.error('Failed to add rule', error)
-        }
-      },
+      onQueryStarted: (arg, api) =>
+        editRules(
+          api,
+          arg.project,
+          (rules) => [...rules, { ...arg.rule, index: rules.length, source: arg.destination }],
+          'Failed to add rule'
+        ),
     },
     updateRule: {
+      onQueryStarted: (arg, api) =>
+        editRules(
+          api,
+          arg.project,
+          (rules) =>
+            rules.map((rule) =>
+              rule.index === arg.index
+                ? { ...arg.rule, index: arg.index, source: arg.destination }
+                : rule
+            ),
+          'Failed to update rule'
+        ),
+    },
+    deleteRule: {
+      onQueryStarted: (arg, api) =>
+        editRules(
+          api,
+          arg.project,
+          (rules) => withIndexes(rules.filter((rule) => rule.index !== arg.index)),
+          'Failed to delete rule'
+        ),
+    },
+    clearEvents: { invalidatesTags: ['Events', 'Anger'] },
+    updateSettings: {
+      // The judge's state dir is a setting: runs may move.
+      invalidatesTags: ['Runs', 'RunDetail'],
       onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
+        const key = { projects: arg.projects }
         const patch = dispatch(
-          apiBase.util.updateQueryData('getRules', undefined, (draft) => {
-            const current = draft[arg.index]
-            if (current)
-              draft[arg.index] = { ...arg.rule, index: arg.index, source: arg.destination }
+          apiBase.util.updateQueryData('getSettings', key, (draft) => {
+            draft.settings = arg.settings
           })
         )
         try {
           const { data } = await queryFulfilled
-          dispatch(apiBase.util.updateQueryData('getRules', undefined, () => data))
-        } catch (error) {
-          patch.undo()
-          logger.error('Failed to update rule', error)
-        }
-      },
-    },
-    deleteRule: {
-      onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
-        const patch = dispatch(
-          apiBase.util.updateQueryData('getRules', undefined, (draft) =>
-            withIndexes(draft.filter((rule) => rule.index !== arg.index))
-          )
-        )
-        try {
-          const { data } = await queryFulfilled
-          dispatch(apiBase.util.updateQueryData('getRules', undefined, () => data))
-        } catch (error) {
-          patch.undo()
-          logger.error('Failed to delete rule', error)
-        }
-      },
-    },
-
-    clearEvents: {
-      invalidatesTags: ['Anger'],
-      onQueryStarted: async (_arg, { dispatch, queryFulfilled }) => {
-        const patch = dispatch(apiBase.util.updateQueryData('getEvents', undefined, () => []))
-        try {
-          await queryFulfilled
-        } catch (error) {
-          patch.undo()
-          logger.error('Failed to clear events', error)
-        }
-      },
-    },
-
-    updateSettings: {
-      invalidatesTags: ['Runs', 'RunDetail'],
-      onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
-        const patch = dispatch(
-          apiBase.util.updateQueryData('getSettings', undefined, () => arg.settings)
-        )
-        try {
-          const { data } = await queryFulfilled
-          dispatch(apiBase.util.updateQueryData('getSettings', undefined, () => data))
+          dispatch(apiBase.util.updateQueryData('getSettings', key, () => data))
         } catch (error) {
           patch.undo()
           logger.error('Failed to update settings', error)
@@ -116,7 +138,8 @@ export const apiLogic = apiBase.enhanceEndpoints({
 
 export const {
   useGetProjectsQuery,
-  useSelectProjectMutation,
+  useSetProjectSkippedMutation,
+  useGetAgentsQuery,
   useGetSkillsQuery,
   useGetRulesQuery,
   useAddRuleMutation,
@@ -126,7 +149,6 @@ export const {
   useClearEventsMutation,
   useGetSettingsQuery,
   useUpdateSettingsMutation,
-  useGetHooksQuery,
   useGetJudgeRunsQuery,
   useGetJudgeRunQuery,
   useGetAngerQuery,

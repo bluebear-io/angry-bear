@@ -1,4 +1,5 @@
 import { useGetAngerQuery } from '@api/apiLogic'
+import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { useBearReaction } from './useBearReaction'
 import type { Anger } from '@api/apiTypes'
 import type { BearReaction } from './types'
@@ -12,9 +13,13 @@ export type BearAnger = {
 }
 
 export const useBearAnger = (): BearAnger => {
-  const { data, isError } = useGetAngerQuery()
+  const { filters } = useGlobalFilters()
+  const arg = { projects: filters.projects, agents: filters.agents }
+  const { data, currentData, isError } = useGetAngerQuery(arg)
 
-  const { reaction, onReactionEnd } = useBearReaction(data)
+  // currentData is undefined until the new selection's anger arrives, so the
+  // previous selection's anger is never compared against it.
+  const { reaction, onReactionEnd } = useBearReaction(currentData, JSON.stringify(arg))
 
   return { anger: data, isError, reaction, onReactionEnd }
 }

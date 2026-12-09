@@ -7,8 +7,18 @@ export const scopeOf = (source: string, projectRoot: string): SkillScope =>
     ? 'project'
     : 'global'
 
-export const destinationOf = (rule: Rule): RuleDestination =>
-  rule.source === 'repo' ? 'repo' : 'machine'
+// undefined when the server sent a source that is no destination: that rule
+// cannot be edited or deleted, since either would write to a guessed file.
+export const destinationOf = (rule: Rule): RuleDestination | undefined => {
+  const source: string = rule.source
+  switch (source) {
+    case 'repo':
+    case 'machine':
+      return source
+    default:
+      return undefined
+  }
+}
 
 // Project skills first, like the terminal's PROJECT and GLOBAL sections.
 export const buildSkillRows = (skills: Skill[], rules: Rule[], projectRoot: string): SkillRow[] =>
@@ -35,12 +45,12 @@ export const newDraft = (defaultAgent: string): RuleDraft => ({
   destination: 'machine',
 })
 
-export const draftFromRule = (rule: Rule): RuleDraft => ({
+export const draftFromRule = (rule: Rule, destination: RuleDestination): RuleDraft => ({
   tool: rule.tool,
   path: rule.path,
   command: rule.command ?? '',
   agent: rule.agent,
-  destination: destinationOf(rule),
+  destination,
 })
 
 export const isDraftValid = (draft: RuleDraft): boolean => draft.path.trim() !== ''

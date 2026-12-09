@@ -25,7 +25,8 @@ export const JudgeFlowView = ({ run }: JudgeFlowViewProps) => {
   const renderRun = ({ meta, flow, summary }: JudgeFlowData) => (
     <div className="flex flex-col gap-4">
       <Text variant="caption" className="break-all">
-        {meta.top} · {meta.branch} · started {new Date(meta.started).toLocaleString()}
+        {meta.top} · {meta.branch} · started {new Date(meta.started).toLocaleString()} · total cost
+        ${summary.totalCost.toFixed(2)}
       </Text>
       <FlowGraphView state={flow} summary={summary} />
     </div>

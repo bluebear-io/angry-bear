@@ -73,9 +73,11 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
   }
 
   const handleEdit = (rule: Rule) => {
+    const destination = destinationOf(rule)
+    if (!destination) return
     clearMutationState()
     setDeletion(null)
-    setEditor({ mode: 'edit', index: rule.index, draft: draftFromRule(rule) })
+    setEditor({ mode: 'edit', index: rule.index, draft: draftFromRule(rule, destination) })
   }
 
   const handleDraftChange = (patch: Partial<RuleDraft>) =>
@@ -102,8 +104,9 @@ export const SkillDetailController = ({ name }: SkillDetailControllerProps) => {
   }
 
   const handleDeleteConfirm = () => {
-    if (!deletion) return
-    deleteRule({ index: deletion.index, destination: destinationOf(deletion) })
+    const destination = deletion && destinationOf(deletion)
+    if (!deletion || !destination) return
+    deleteRule({ index: deletion.index, destination })
     setDeletion(null)
   }
 

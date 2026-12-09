@@ -117,6 +117,34 @@ describe('judge flow', () => {
     expect(within(parent).getByText('Read internal/judge/job.go')).toBeInTheDocument()
   })
 
+  it('tells apart two checkers that share an aspect name', () => {
+    const [errors] = SAMPLE_RUN_META.checkers ?? []
+    const meta = { ...SAMPLE_RUN_META, checkers: [errors, errors] }
+    const events: RunEvent[] = [
+      {
+        type: 'checker_started',
+        at: SAMPLE_RUN_META.started,
+        checker: ERRORS_CHECKER,
+        checkerIndex: 1,
+      },
+      {
+        type: 'tool_use',
+        at: SAMPLE_RUN_META.started,
+        checker: ERRORS_CHECKER,
+        checkerIndex: 1,
+        tool: 'Read',
+        path: 'b.go',
+      },
+    ]
+    render(<FlowGraphView state={buildFlowState(meta, events)} summary={RUNNING_SUMMARY} />)
+
+    const [first, second] = screen.getAllByRole('region', { name: ERRORS_CHECKER })
+    expect(within(first).getByText('waiting')).toBeInTheDocument()
+    expect(within(first).queryByText('Read b.go')).not.toBeInTheDocument()
+    expect(within(second).getByText('running')).toBeInTheDocument()
+    expect(within(second).getByText('Read b.go')).toBeInTheDocument()
+  })
+
   it('replays a finished run into the same final view as following it live', () => {
     const live = renderFlow([])
     SAMPLE_RUN_EVENTS.forEach((_, index) =>

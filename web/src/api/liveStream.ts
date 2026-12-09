@@ -131,8 +131,6 @@ const applyMessage = <N extends StreamMessageName>(
   }
 }
 
-// One EventSource for the whole app. On every (re)connect the server sends a
-// full snapshot first, which replaces the cached state before deltas apply.
 const RECONNECT_DELAY_MS = 3000
 
 // One EventSource for the whole app. On every (re)connect the server sends a

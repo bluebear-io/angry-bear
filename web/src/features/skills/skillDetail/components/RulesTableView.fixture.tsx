@@ -1,5 +1,5 @@
 import { RulesTableView } from './RulesTableView'
-import type { Rule } from '@api/apiTypes'
+import type { Rule, RuleDestination } from '@api/apiTypes'
 
 const rules: Rule[] = [
   { index: 0, tool: 'Edit', path: '**/*.go', skill: 'go', agent: '*', source: 'repo' },
@@ -22,4 +22,16 @@ const rules: Rule[] = [
   },
 ]
 
-export default { Default: <RulesTableView rules={rules} onEdit={() => {}} onDelete={() => {}} /> }
+// A source the server should never send.
+const serverSource: string = 'elsewhere'
+
+export default {
+  Default: <RulesTableView rules={rules} onEdit={() => {}} onDelete={() => {}} />,
+  UnknownSource: (
+    <RulesTableView
+      rules={[...rules, { ...rules[0], index: 3, source: serverSource as RuleDestination }]}
+      onEdit={() => {}}
+      onDelete={() => {}}
+    />
+  ),
+}

@@ -69,9 +69,9 @@ export const RUN_COLUMNS: ColumnSpec<RunListItem>[] = [
   { id: 'verdict', header: 'Verdict', width: 'sm', render: renderOutcome },
   {
     id: 'cost',
-    header: 'Checker cost',
+    header: 'Total cost',
     width: 'sm',
-    render: (run) => renderValue(`$${run.summary.checkerCost.toFixed(2)}`),
+    render: (run) => renderValue(`$${run.summary.totalCost.toFixed(2)}`),
   },
   {
     id: 'duration',

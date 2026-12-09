@@ -74,7 +74,7 @@ export const EventsView = ({
     <div className="flex flex-col gap-4">
       <PageHeaderView
         title="Events"
-        description="Hook activity for this project, newest first."
+        description="Hook activity of every project, newest first."
         actions={
           <Button
             variant="outline"

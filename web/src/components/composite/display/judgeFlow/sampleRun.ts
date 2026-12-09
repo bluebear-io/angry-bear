@@ -72,12 +72,13 @@ export const REFUSED_VERDICT: NonNullable<RunEvent['verdict']> = {
 
 // A refused run, in the order the judge recorded it.
 export const SAMPLE_RUN_EVENTS: RunEvent[] = [
-  { type: 'checker_started', at: at(1), checker: ERRORS_CHECKER },
-  { type: 'checker_started', at: at(1), checker: TESTS_CHECKER },
+  { type: 'checker_started', at: at(1), checker: ERRORS_CHECKER, checkerIndex: 0 },
+  { type: 'checker_started', at: at(1), checker: TESTS_CHECKER, checkerIndex: 1 },
   {
     type: 'tool_use',
     at: at(4),
     checker: ERRORS_CHECKER,
+    checkerIndex: 0,
     tool: 'Read',
     path: 'internal/judge/job.go',
   },
@@ -85,6 +86,7 @@ export const SAMPLE_RUN_EVENTS: RunEvent[] = [
     type: 'tool_use',
     at: at(5),
     checker: TESTS_CHECKER,
+    checkerIndex: 1,
     tool: 'Read',
     path: 'internal/judge/job_test.go',
   },
@@ -92,6 +94,7 @@ export const SAMPLE_RUN_EVENTS: RunEvent[] = [
     type: 'finding',
     at: at(20),
     checker: ERRORS_CHECKER,
+    checkerIndex: 0,
     file: 'internal/judge/job.go',
     line: 88,
     severity: 'block',
@@ -101,14 +104,23 @@ export const SAMPLE_RUN_EVENTS: RunEvent[] = [
     type: 'text',
     at: at(38),
     checker: ERRORS_CHECKER,
+    checkerIndex: 0,
     text: 'Checked every error path of RunJob.',
   },
-  { type: 'checker_done', at: at(42), checker: ERRORS_CHECKER, cost: 0.12, seconds: 41 },
-  { type: 'checker_started', at: at(42), checker: VIEWS_CHECKER },
+  {
+    type: 'checker_done',
+    at: at(42),
+    checker: ERRORS_CHECKER,
+    checkerIndex: 0,
+    cost: 0.12,
+    seconds: 41,
+  },
+  { type: 'checker_started', at: at(42), checker: VIEWS_CHECKER, checkerIndex: 2 },
   {
     type: 'tool_use',
     at: at(45),
     checker: VIEWS_CHECKER,
+    checkerIndex: 2,
     tool: 'Read',
     path: 'web/src/features/judge/flow/JudgeFlowView.tsx',
   },
@@ -116,25 +128,41 @@ export const SAMPLE_RUN_EVENTS: RunEvent[] = [
     type: 'finding',
     at: at(50),
     checker: TESTS_CHECKER,
+    checkerIndex: 1,
     file: 'internal/judge/job_test.go',
     line: 12,
     severity: 'warn',
     summary: 'the test asserts a constant',
   },
-  { type: 'checker_done', at: at(53), checker: TESTS_CHECKER, cost: 0.08, seconds: 52 },
+  {
+    type: 'checker_done',
+    at: at(53),
+    checker: TESTS_CHECKER,
+    checkerIndex: 1,
+    cost: 0.08,
+    seconds: 52,
+  },
   {
     type: 'finding',
     at: at(90),
     checker: VIEWS_CHECKER,
+    checkerIndex: 2,
     file: 'web/src/features/judge/flow/JudgeFlowView.tsx',
     line: 30,
     severity: 'ask',
     summary: 'the view fetches its own data',
   },
-  { type: 'checker_done', at: at(105), checker: VIEWS_CHECKER, cost: 0.15, seconds: 63 },
+  {
+    type: 'checker_done',
+    at: at(105),
+    checker: VIEWS_CHECKER,
+    checkerIndex: 2,
+    cost: 0.15,
+    seconds: 63,
+  },
   { type: 'parent_started', at: at(105) },
   { type: 'tool_use', at: at(110), checker: 'parent', tool: 'Read', path: 'internal/judge/job.go' },
-  { type: 'verdict', at: at(141), verdict: REFUSED_VERDICT },
+  { type: 'verdict', at: at(141), cost: 0.62, verdict: REFUSED_VERDICT },
 ]
 
 // After this many events the errors checker is done, the tests checker still
@@ -146,7 +174,7 @@ export const RUNNING_SUMMARY: RunSummary = {
   refused: false,
   blocking: 0,
   warnings: 0,
-  checkerCost: 0,
+  totalCost: 0,
 }
 
 export const REFUSED_SUMMARY: RunSummary = {
@@ -154,7 +182,7 @@ export const REFUSED_SUMMARY: RunSummary = {
   refused: true,
   blocking: 2,
   warnings: 0,
-  checkerCost: 0.35,
+  totalCost: 0.62,
   durationSeconds: 141,
 }
 
@@ -174,6 +202,7 @@ export const ERROR_VERDICT_EVENTS: RunEvent[] = [
   {
     type: 'verdict',
     at: at(106),
+    cost: 0.35,
     verdict: { verdict: 'error', violations: null, message: ERROR_MESSAGE, seconds: 63 },
   },
 ]
@@ -183,7 +212,7 @@ export const ERROR_SUMMARY: RunSummary = {
   refused: false,
   blocking: 0,
   warnings: 0,
-  checkerCost: 0.35,
+  totalCost: 0.35,
   durationSeconds: 106,
   message: ERROR_MESSAGE,
 }
@@ -206,7 +235,7 @@ const WARNING_VERDICT: NonNullable<RunEvent['verdict']> = {
 // A fail whose only violation warns: the judge lets the push through.
 export const WARNING_ONLY_EVENTS: RunEvent[] = [
   ...SAMPLE_RUN_EVENTS.slice(0, -1),
-  { type: 'verdict', at: at(141), verdict: WARNING_VERDICT },
+  { type: 'verdict', at: at(141), cost: 0.62, verdict: WARNING_VERDICT },
 ]
 
 export const WARNING_ONLY_SUMMARY: RunSummary = {

@@ -15,7 +15,7 @@ const runningSummary = {
   refused: false,
   blocking: 0,
   warnings: 0,
-  checker_cost: 0,
+  total_cost: 0,
 }
 
 const runMeta = (id: string, summary: object = runningSummary) => ({

@@ -14,7 +14,7 @@ export type FlowGraphViewProps = {
 
 export const FlowGraphView = ({ state, summary }: FlowGraphViewProps) => {
   const renderChecker = (checker: CheckerState) => (
-    <li key={checker.name} className="flex min-w-0 flex-col items-center">
+    <li key={checker.index} className="flex min-w-0 flex-col items-center">
       <ConnectorView status={checker.status} />
       <CheckerNodeView checker={checker} />
       <ConnectorView status={checker.status} />

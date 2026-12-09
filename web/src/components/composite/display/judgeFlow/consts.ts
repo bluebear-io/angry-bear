@@ -1,6 +1,3 @@
-// The label the judge gives the parent session's events.
-export const PARENT_SESSION = 'parent'
-
 // How many of a node's newest bubbles show before it is expanded.
 export const VISIBLE_BUBBLE_COUNT = 3
 

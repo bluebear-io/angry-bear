@@ -43,11 +43,21 @@ const COLUMNS: ColumnSpec<Rule>[] = [
     id: 'source',
     header: 'Source',
     width: 'sm',
-    render: (rule) => (
-      <Badge variant={destinationOf(rule) === 'repo' ? 'secondary' : 'outline'}>
-        {destinationOf(rule)}
-      </Badge>
-    ),
+    render: (rule) => {
+      const destination = destinationOf(rule)
+      switch (destination) {
+        case 'repo':
+          return <Badge variant="secondary">repo</Badge>
+        case 'machine':
+          return <Badge variant="outline">machine</Badge>
+        case undefined:
+          return <Badge variant="destructive">unknown source</Badge>
+        default: {
+          const exhaustive: never = destination
+          return exhaustive
+        }
+      }
+    },
   },
 ]
 
@@ -56,25 +66,30 @@ export const RulesTableView = ({ rules, onEdit, onDelete }: RulesTableViewProps)
     columns={COLUMNS}
     rows={rules}
     getRowKey={(rule) => String(rule.index)}
-    renderRowActions={(rule) => (
-      <>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Edit rule ${rule.index}`}
-          onClick={() => onEdit(rule)}
-        >
-          <Pencil />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Delete rule ${rule.index}`}
-          onClick={() => onDelete(rule)}
-        >
-          <Trash2 />
-        </Button>
-      </>
-    )}
+    renderRowActions={(rule) => {
+      const locked = destinationOf(rule) === undefined
+      return (
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Edit rule ${rule.index}`}
+            disabled={locked}
+            onClick={() => onEdit(rule)}
+          >
+            <Pencil />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Delete rule ${rule.index}`}
+            disabled={locked}
+            onClick={() => onDelete(rule)}
+          >
+            <Trash2 />
+          </Button>
+        </>
+      )
+    }}
   />
 )

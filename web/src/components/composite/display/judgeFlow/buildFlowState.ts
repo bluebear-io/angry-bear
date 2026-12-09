@@ -1,4 +1,3 @@
-import { PARENT_SESSION } from './consts'
 import { location } from './utils'
 import type { RunEvent, RunMeta } from '@api/apiTypes'
 import type { Bubble, CheckerState, FlowState } from './types'
@@ -12,7 +11,8 @@ const initialState = (meta: RunMeta): FlowState => {
       status: 'done',
       bubbles: [],
     },
-    checkers: checkers.map((checker) => ({
+    checkers: checkers.map((checker, index) => ({
+      index,
       name: checker.aspect.name,
       skill: checker.skill,
       files: checker.files.length,
@@ -30,20 +30,19 @@ const initialState = (meta: RunMeta): FlowState => {
 
 const updateChecker = (
   state: FlowState,
-  name: string | undefined,
+  index: number | undefined,
   update: (checker: CheckerState) => CheckerState
 ): FlowState => ({
   ...state,
-  checkers: state.checkers.map((checker) => (checker.name === name ? update(checker) : checker)),
+  checkers: state.checkers.map((checker) => (checker.index === index ? update(checker) : checker)),
 })
 
 const addBubble = (state: FlowState, event: RunEvent, bubble: Bubble): FlowState => {
-  // The parent's events carry its session label once it has started; an aspect
-  // could share the name, so before that the label means a checker.
-  if (event.checker === PARENT_SESSION && state.parent.status !== 'waiting') {
+  // Only the parent judge's events carry no checker index.
+  if (event.checkerIndex === undefined) {
     return { ...state, parent: { ...state.parent, bubbles: [...state.parent.bubbles, bubble] } }
   }
-  return updateChecker(state, event.checker, (checker) => ({
+  return updateChecker(state, event.checkerIndex, (checker) => ({
     ...checker,
     bubbles: [...checker.bubbles, bubble],
   }))
@@ -52,7 +51,10 @@ const addBubble = (state: FlowState, event: RunEvent, bubble: Bubble): FlowState
 const applyEvent = (state: FlowState, event: RunEvent): FlowState => {
   switch (event.type) {
     case 'checker_started':
-      return updateChecker(state, event.checker, (checker) => ({ ...checker, status: 'running' }))
+      return updateChecker(state, event.checkerIndex, (checker) => ({
+        ...checker,
+        status: 'running',
+      }))
     case 'tool_use':
       return addBubble(state, event, {
         kind: 'tool',
@@ -69,7 +71,7 @@ const applyEvent = (state: FlowState, event: RunEvent): FlowState => {
         at: event.at,
       })
     case 'checker_done':
-      return updateChecker(state, event.checker, (checker) => ({
+      return updateChecker(state, event.checkerIndex, (checker) => ({
         ...checker,
         status: event.failed ? 'failed' : 'done',
         cost: event.cost,

@@ -44,7 +44,9 @@ type RawRuleFields = {
   agent: string
 }
 
-type RawRule = RawRuleFields & { index: number; source: string }
+// The server reports where each rule lives; a value outside RuleDestination is
+// a server bug the UI shows rather than guesses around.
+type RawRule = RawRuleFields & { index: number; source: RuleDestination }
 
 type RawEvent = {
   at?: string
@@ -134,6 +136,9 @@ type RawRunEvent = {
   type: RunEventType
   at: string
   checker?: string
+  // Index into the run's checkers; set on every checker event, never on the
+  // parent judge's. Aspect names can repeat, so this identifies a checker.
+  checker_index?: number
   tool?: string
   path?: string
   text?: string
@@ -160,7 +165,9 @@ type RawRunSummary = {
   refused: boolean
   blocking: number
   warnings: number
-  checker_cost: number
+  // What the checkers have spent while the run goes; once it has a verdict,
+  // the run's total, parent judge included.
+  total_cost: number
   duration_seconds?: number
   message?: string
 }

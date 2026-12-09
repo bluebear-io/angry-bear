@@ -2,6 +2,7 @@ import { CheckerNodeView } from './CheckerNodeView'
 import type { CheckerState } from './types'
 
 const checker: CheckerState = {
+  index: 0,
   name: 'go-coding-standards: errors',
   skill: 'go-coding-standards',
   files: 2,

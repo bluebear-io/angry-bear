@@ -15,6 +15,8 @@ export type Bubble = {
 export type NodeState = { label: string; detail: string; status: FlowStatus; bubbles: Bubble[] }
 
 export type CheckerState = {
+  // The checker's index in the run's checkers; names can repeat.
+  index: number
   name: string
   skill: string
   files: number

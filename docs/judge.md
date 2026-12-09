@@ -88,6 +88,13 @@ checkers spend more than twice their estimate or one checker costs more than
 five times the average. The waste guard writes an error verdict and the parent
 never runs.
 
+## Line numbers
+
+Each checker reads a numbered diff: every hunk line starts with its line number
+in the **new** file (`  12 | +code`; a removed line has none). The prompts tell
+the checker and the parent to report that number, never a position in the diff.
+The console shows the same numbers.
+
 ## Severity
 
 Every violation has a severity:
@@ -164,7 +171,14 @@ Each run is recorded under `runs/<id>/`: `run.json` (the plan), `events.jsonl`
 (what each session did) and `checker-<n>.patch`, a copy of the numbered diff
 checker `n` read. The state dir's own diffs are rewritten by the next push, so
 the console reviews a checker's files from the run's copy. The last 50 runs are
-kept.
+kept. A run recorded before patches were kept has no `checker-<n>.patch`: the
+console shows its findings without a diff.
+
+Each checker prints one `FINDING: <file>:<line> <severity> <summary>` line as it
+finds a violation, so the console shows it while the checker still works. Once
+the parent judge gives its verdict, the verdict's violations are the findings.
+A checker finding the verdict has no violation for is shown as **dropped by the
+parent judge**. See [the console](../README.md#web-console).
 
 ## Agent boundary
 

@@ -37,6 +37,7 @@ ALL angry-bear data lives under `~/.angry-bear/`. Nothing is stored in project d
     ├── 5ce4353d-bluebear-io-blueden/        # Per-repo directory
     │   ├── skill_enforcement.json                  #   Enforcement rules
     │   ├── config.json                             #   Per-repo config overrides
+    │   ├── project.json                            #   Detected project: roots, agents, last hook
     │   ├── preferences.json                        #   Preferred checkout path
     │   └── state/                                  #   Session state
     │       ├── {session-id}.json                   #     Loaded skills + timestamps
@@ -56,7 +57,8 @@ Directory name format: `{hash}-{slug}` where hash = first 8 chars of SHA-256(`or
 | `~/.angry-bear/config.json` | User runs TUI settings (global level) | Settings page saves | Hook (for skill_ttl, state_ttl), all commands |
 | `~/.angry-bear/events.log` | First enforcement event | Every BLOCK, ALLOW, or SKILL-LOAD | TUI dashboard (read + fsnotify watch) |
 | `repos/{hash}/skill_enforcement.json` | First `angry-bear add` for this repo | `add`, `rm`, TUI rule editor | Hook (every invocation), `rules`, `status`, `doctor` |
-| `repos/{hash}/config.json` | TUI settings (project level) | Settings page saves | Hook, TUI (overrides global defaults) |
+| `repos/{hash}/config.json` | TUI or console settings (project level) | Settings page saves; the console writes only values that differ from the machine defaults | Hook, TUI, console (overrides global defaults) |
+| `repos/{hash}/project.json` | First hook in the project | A new or removed checkout, or a hook time over a minute old | Web console |
 | `repos/{hash}/preferences.json` | User picks a checkout path | TUI settings, project picker | TUI project picker, settings |
 | `repos/{hash}/state/{session}.json` | First skill load or enforcement in a session | Every skill invocation (timestamp refresh) | Hook (every invocation to check loaded skills) |
 | `repos/{hash}/state/{session}.lock` | Alongside state file | Held during read/write | State manager (concurrency safety) |

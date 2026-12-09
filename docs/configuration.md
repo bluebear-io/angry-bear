@@ -9,6 +9,9 @@ This document provides a complete reference for all angry-bear configuration fil
 | `skill_enforcement.json` | `~/.angry-bear/skill_enforcement.json` | User-level enforcement rules (apply to all projects) |
 | `skill_enforcement.json` | `.angry-bear/skill_enforcement.json` | Project-level enforcement rules (shared via version control) |
 | `config.json` | `.angry-bear/config.json` | Project-level global settings (skill paths, TTL, ignore patterns) |
+| `config.json` | `~/.angry-bear/config.json` | Machine defaults, including `skipped_projects` |
+| `config.json` | `~/.angry-bear/repos/<hash>-<slug>/config.json` | One project's overrides of the machine defaults ([Projects](#projects)) |
+| `project.json` | `~/.angry-bear/repos/<hash>-<slug>/project.json` | The project registry entry ([Projects](#projects)) |
 | `state/` | `.angry-bear/state/` | Session state files (auto-managed, should be gitignored) |
 
 User-level configs live in `~/.angry-bear/`. Project-level configs live in `.angry-bear/` at the project root. angry-bear resolves the project root by walking up from the current directory looking for `.git` (a directory in a clone, a file in a linked worktree), and falls back to the current directory itself.
@@ -209,6 +212,12 @@ Default agent name used when auto-detection from stdin JSON fails and the `--age
 
 Directory names to hide in the TUI tree picker when browsing for file paths. These are matched by directory name (not glob pattern) -- a value of `"node_modules"` hides any directory named `node_modules` at any depth.
 
+#### `skipped_projects` (array of strings)
+
+**Default:** absent
+
+[Project keys](#projects) angry-bear leaves alone. For a skipped project the hook allows every call and records nothing, and the judge never runs. Only the machine `~/.angry-bear/config.json` holds it: the Projects page of the web console edits it (a sorted, unique list), and a project's own `config.json` never has one.
+
 #### `judge` (object)
 
 **Default:** absent (the commit judge is off)
@@ -248,6 +257,32 @@ sets `judge.enabled` in `~/.angry-bear/config.json`. A repository's
   }
 }
 ```
+
+---
+
+## Projects
+
+angry-bear identifies a repository by a **project key**:
+
+- With an `origin` remote, the key is the remote's `org/repo` slug (for example `bluebear-io/angry-bear`), whatever the host, protocol or `.git` suffix. Every checkout of the remote is one project: clones, linked worktrees and extra copies all share it.
+- Without a remote, the key is the checkout's cleaned absolute path. Each checkout is its own project.
+
+The project root is the nearest parent directory with a `.git` directory (a clone) or a linked worktree's `.git` file. A submodule has a `.git` file too, but it resolves to its superproject.
+
+Every hook that runs in a project records it in the project registry, `~/.angry-bear/repos/<hash>-<slug>/project.json` (for a project without a remote, `~/.angry-bear/repos/path-<hash>-<folder>/project.json`). The hash is the first 8 hex characters of the SHA-256 of the key, and `/` in the slug becomes `-`. The file holds:
+
+| Field | Meaning |
+|-------|---------|
+| `key`, `name` | The project key and its display name (the folder name for a path key) |
+| `roots` | The checkouts hooks ran in; a checkout that no longer exists is dropped at the next hook |
+| `last_hook` | Time of the latest hook per agent |
+| `root_hook` | Time of the latest hook per checkout |
+
+A hook rewrites the file only when something changed: a new or removed checkout, or a hook time over a minute old. The web console lists these projects and needs no other setup.
+
+### Per-project config
+
+A project with a remote also has `~/.angry-bear/repos/<hash>-<slug>/config.json`. Its non-empty fields override the machine `config.json`, and the hooks read it for that project. A zero or empty value cannot clear a machine value, and `judge` merges field by field. The web console writes it from Settings with one project selected: it saves only the values that differ from the machine defaults, so every other value keeps following the machine. It rejects a value the merge cannot express, such as clearing a machine value. A project without a remote has no such file, and the console shows its settings read-only.
 
 ---
 

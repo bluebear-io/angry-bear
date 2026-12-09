@@ -8,6 +8,7 @@ angry-bear is a single Go binary with no runtime dependencies. It operates in tw
 
 1. **Interactive TUI** — a machine-level terminal dashboard (launched with `angry-bear`) that discovers all projects across all AI agents, lets you pick one, and configure enforcement rules.
 2. **Headless hook** — a pre-tool-use hook (launched with `angry-bear hook`) that reads JSON from stdin, evaluates enforcement rules, and writes allow/deny JSON to stdout.
+3. **Web console** — a local web UI (launched with `angry-bear console`) served on a loopback port. It reads what the hooks and the commit judge write under `~/.angry-bear/` and follows it live; it holds no state of its own.
 
 The CLI is an **observability and configuration tool**. All enforcement work is done by the hooks.
 
@@ -42,6 +43,12 @@ angry-bear/
       config.go            #   Two-level config loading and merging
       engine.go            #   ShouldBlock algorithm (pure function)
       glob.go              #   Glob/path normalization, project root resolution
+    anger/                 # Anger score of the console's bear, from hook BLOCKs and judge verdicts
+    console/               # Web console server: JSON API, live event stream, embedded web build
+    events/                # events.log parsing shared by the TUI and the console
+    judge/                 # Commit judge (see judge.md): planning, runs, review of checkers
+    project/               # Project registry: one project.json per detected repository
+    workspace/             # Loading one project's rules, settings and skills, shared by the TUI and the console
     scanner/               # Skill discovery
       types.go             #   Skill struct
       scanner.go           #   Directory walking, skill file detection
@@ -60,6 +67,18 @@ angry-bear/
       tree_picker.go       #   File tree browser with smart filtering
       styles.go            #   Lip Gloss style definitions
 ```
+
+The web console's React app lives in `web/` and is embedded in the binary from `web/dist/`.
+
+## Web Console (`internal/console/`)
+
+The console is a loopback HTTP server. A per-launch token, printed in the URL, is required to change anything. Reads need no token.
+
+- **Projects** come from the registry (`internal/project/`). A project is a remote slug or, without a remote, a path; see [configuration.md](configuration.md#projects).
+- **Global filter:** the API takes `project` and `agent` (repeatable) and `range` (`24h` or `7d`). Events, runs and skills follow them; a skipped project is always hidden. The anger score ignores `range` and always covers the last 24 hours.
+- **Judge runs** are read from `runs/<id>/` in the judge state dir ([judge.md](judge.md#state)). A run names its project; an older run is placed by its checkout.
+- **Live updates:** one stream (`/api/stream`) pushes new hook events, judge runs and run events, anger changes, and changes to the project registry or the machine `config.json` (which moves the judge's state dir).
+- **Settings:** with no project selected the console writes the machine `config.json`; with one project that has a remote it writes that project's `config.json`; otherwise settings are read-only. The skip list has its own endpoint and is never written by a settings save.
 
 ## Adapter Architecture (Extensibility)
 

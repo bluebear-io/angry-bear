@@ -226,15 +226,34 @@ angry-bear    # launches the TUI
 
 ## Web console
 
-`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Click a checker on a run's page to review it like a pull request: each file it was given, its diff, and the findings under the lines they name. Stop it with Ctrl-C.
+`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It updates live as hooks fire and the judge works. Stop it with Ctrl-C.
 
 angry-bear detects every repository where its hooks have run (Claude Code, Cursor), so there is no project to configure.
 
-- **Global filter:** every screen has a filter bar with Project, Agent and Time range (Last 24 hours or Last 7 days). The default is everything. The filter persists for the browser session.
-- **Agent health:** each agent shows whether it is installed and whether it is live (a hook fired in the last 15 minutes).
-- **Projects:** lists the detected repositories. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge and nothing recorded. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
-- **Settings:** with no project selected, you edit the machine defaults. With one project (that has a git remote) selected, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only.
-- **Skills:** grouped by project. Adding a rule asks which repository it belongs to.
+**Pages**
+
+| Page | Route | Shows |
+|------|-------|-------|
+| Overview | `/` | Hook health, recent events, the latest judge run |
+| Skills | `/skills`, `/skills/<name>` | Skills grouped by project, with the agents that loaded them; a skill's page edits its rules. Adding a rule asks which repository it belongs to |
+| Events | `/events` | The hook event log, newest first |
+| Judge | `/judge`, `/judge/<run>` | Every push the commit judge checked, and one run's live page |
+| Projects | `/projects` | The detected repositories and their skip switch |
+| Settings | `/settings` | Enforcement settings, per project or machine-wide |
+
+**Header**
+
+- **Global filter:** Project, Agent and Time range (Last 24 hours or Last 7 days). Every page except Projects follows it. The default is everything. It persists for the browser session. A skipped project cannot be selected.
+- **Agent health:** a badge per agent: live (a hook fired in the last 15 minutes), idle (installed, no recent hook) or not installed.
+- **Bear and anger bar:** the bear gets angrier with violations in the last 24 hours for the selected projects and agents (the time range does not apply). Each hook BLOCK counts 1, and so does each violation that refuses a judge push. Warnings, passes, errored runs and overridden pushes count 0. The levels are calm (0), grumpy (1 to 4), angry (5 to 9) and furious (10 or more).
+
+**Projects.** Each row shows the repository, its last hook, its agents and its skill count. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge, nothing recorded, and its old events and runs leave every view. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
+
+**Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only.
+
+**Judge run page.** A run shows the plan as a tree: the checkers, then the parent judge and its verdict. Each checker shows speech bubbles for what it reads and finds, and a live feed lists every step with the run's cost and elapsed time. A run that was let through with `-o angry-bear-override` is listed as **Overridden**.
+
+**Checker review.** Click a checker to review it like a pull request. The drawer lists each file the checker was given. A file with findings starts open and a passed file starts collapsed. A file shows its diff, numbered by the new file, with each finding under the line it names. Findings without a line, or outside the diff, appear as file comments. Each file header lists the rules it **Violates**. A finding the parent judge left out of its verdict is dimmed and marked "dropped by the parent judge". The drawer also shows the rule text the checker judged against. A run recorded before the judge kept checker patches shows the findings without a diff and says so.
 
 | Flag | Description |
 |------|-------------|
@@ -287,7 +306,8 @@ Use `--repo` with `add` and `rm` to manage repo-level rules. Repo rules take pre
   events.log                          # enforcement log
   repos/{hash}-{slug}/                # per-repo
     skill_enforcement.json            #   machine-only rules
-    config.json                       #   config overrides
+    config.json                       #   config overrides (the console writes only values that differ from the machine defaults)
+    project.json                      #   detected project: roots, agents, last hook
     state/{session}.json              #   loaded skills
     preferences.json                  #   preferred checkout
 ```
@@ -398,7 +418,7 @@ Check `~/.claude/settings.json` → `hooks.PreToolUse` for a angry-bear entry. N
 
 ### Rules not showing?
 
-Run from within the project directory (needs `.git/` to identify the repo).
+Run from within the project directory (needs a `.git` directory or a linked worktree's `.git` file to find the project root).
 
 ### Agent blocked but shouldn't be?
 

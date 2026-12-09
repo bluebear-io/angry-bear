@@ -145,9 +145,10 @@ export const apiLogic = apiBase.enhanceEndpoints({
     updateSettings: {
       // Settings are cached per selection and merge machine values, so every
       // selection refetches. skill_paths and ignore_patterns decide which
-      // skills load, and the judge's state dir decides where runs live.
+      // skills load, and the judge's state dir decides where runs live and
+      // which verdicts the anger counts.
       invalidatesTags: (_result, error) =>
-        error ? [] : ['Settings', 'Skills', 'Rules', 'Runs', 'RunDetail'],
+        error ? [] : ['Settings', 'Skills', 'Rules', 'Runs', 'RunDetail', 'Anger'],
       onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
         const key = { projects: arg.projects }
         const patch = dispatch(

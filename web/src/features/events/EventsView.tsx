@@ -88,7 +88,7 @@ export const EventsView = ({
       />
       {confirmingClear && (
         <ConfirmBarView
-          message="Clear the whole event log? This cannot be undone."
+          message="Clear the event log for every project, not only the ones the filter shows? This cannot be undone."
           confirmLabel="Clear log"
           onConfirm={onClearConfirm}
           onCancel={onClearCancel}

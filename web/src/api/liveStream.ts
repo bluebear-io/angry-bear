@@ -76,8 +76,21 @@ const applyMessage = <N extends StreamMessageName>(
       )
       return
     }
+    // Sent when a project is recorded or the machine config changes (a skip,
+    // settings, the judge's state dir): any filtered view may differ.
     case 'projects': {
-      dispatch(util.invalidateTags(['Projects', 'Agents', 'Skills']))
+      dispatch(
+        util.invalidateTags([
+          'Projects',
+          'Agents',
+          'Skills',
+          'Rules',
+          'Settings',
+          'Events',
+          'Runs',
+          'Anger',
+        ])
+      )
       return
     }
     // A delta can overlap a refetch already under way, so filtered lists are

@@ -17,9 +17,10 @@ const config = (skillTtl: number) => ({
 })
 
 describe('settings save', () => {
-  it('refetches the other selections and the skills it can change', async () => {
+  it('refetches the other selections, the skills and the anger it can change', async () => {
     let machineTtl = 30
     let skillCalls = 0
+    let angerCalls = 0
     server.use(
       http.get('/api/settings', ({ request }) => {
         const project = new URL(request.url).searchParams.get('project')
@@ -34,6 +35,10 @@ describe('settings save', () => {
       http.get('/api/skills', () => {
         skillCalls += 1
         return HttpResponse.json({ data: [] })
+      }),
+      http.get('/api/anger', () => {
+        angerCalls += 1
+        return HttpResponse.json({ data: { score: 0, level: 'calm', next: 5 } })
       })
     )
     const store = makeStore()
@@ -42,6 +47,7 @@ describe('settings save', () => {
       store.dispatch(endpoints.getSettings.initiate({ projects: [] })),
       store.dispatch(endpoints.getSettings.initiate({ projects: [PROJECT] })),
       store.dispatch(endpoints.getSkills.initiate(ALL)),
+      store.dispatch(endpoints.getAnger.initiate({ projects: [], agents: [] })),
     ]
     await Promise.all(subscriptions.map((subscription) => subscription.unwrap()))
     const projectTtl = () =>
@@ -67,6 +73,8 @@ describe('settings save', () => {
 
     await expect.poll(projectTtl).toBe(45)
     await expect.poll(() => skillCalls).toBe(2)
+    // The judge's state dir decides which verdicts the anger counts.
+    await expect.poll(() => angerCalls).toBe(2)
     for (const subscription of subscriptions) subscription.unsubscribe()
   })
 })

@@ -135,6 +135,22 @@ describe('SettingsController', () => {
     expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
   })
 
+  it('sends nothing when the selection turns read-only with an edited draft', async () => {
+    serve('project')
+    const puts = recordPuts('project')
+    const store = renderPage(['k1'])
+    fireEvent.change(await screen.findByLabelText('Skill TTL (minutes)'), {
+      target: { value: '45' },
+    })
+    serve('none')
+
+    store.dispatch(setProjects(['k1', 'k2']))
+
+    expect(await screen.findByText(/Pick one project to edit its settings/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
+    expect(puts).toEqual([])
+  })
+
   it('shows the server’s reason when it refuses a save', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined)
     serve('project')

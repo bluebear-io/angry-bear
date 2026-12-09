@@ -162,14 +162,25 @@ describe('useLiveStream', () => {
     await waitFor(() => expect(refetched(calls)).toEqual(Object.keys(RESPONSES).sort()))
   })
 
-  it('refetches projects, agents and skills on a projects message', async () => {
+  it('refetches every filtered view on a projects message', async () => {
     const calls = countCalls()
     const { store, emit } = setup()
     await loadAll(store, calls)
 
     emit('projects', {})
 
-    await waitFor(() => expect(refetched(calls)).toEqual(['agents', 'projects', 'skills']))
+    await waitFor(() =>
+      expect(refetched(calls)).toEqual([
+        'agents',
+        'anger',
+        'events',
+        'projects',
+        'rules',
+        'runs',
+        'settings',
+        'skills',
+      ])
+    )
   })
 
   it('refetches events and anger on a new event', async () => {

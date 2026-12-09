@@ -1,6 +1,9 @@
 package console
 
-import "github.com/bluebear-io/angry-bear/internal/judge"
+import (
+	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
+)
 
 // runSummary is a run's outcome as the judge decides it: Refused comes from
 // judge.Decide, so the console never re-implements what refuses a push.
@@ -21,6 +24,8 @@ type runSummary struct {
 // stream's run message carry it.
 type runDTO struct {
 	judge.RunMeta
+	// Project is the key of the project the run's top belongs to.
+	Project string     `json:"project"`
 	Summary runSummary `json:"summary"`
 }
 
@@ -44,9 +49,18 @@ func summarizeRun(meta judge.RunMeta, evs []judge.RunEvent) runSummary {
 }
 
 func (s *Server) readRunDTO(id string) (runDTO, error) {
+	return s.readRunDTOOf(id, "")
+}
+
+// readRunDTOOf reads run id; key is its project key, resolved from the run's
+// top when empty.
+func (s *Server) readRunDTOOf(id, key string) (runDTO, error) {
 	meta, evs, err := judge.ReadRun(s.runsDir(), id)
 	if err != nil {
 		return runDTO{}, err
 	}
-	return runDTO{RunMeta: meta, Summary: summarizeRun(meta, evs)}, nil
+	if key == "" {
+		key = project.KeyOf(meta.Top)
+	}
+	return runDTO{RunMeta: meta, Project: key, Summary: summarizeRun(meta, evs)}, nil
 }

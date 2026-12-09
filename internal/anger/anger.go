@@ -27,27 +27,38 @@ type Anger struct {
 	LastPassAt      time.Time
 }
 
+// RunVerdict is a judge verdict; Project is the project key of the run's repository.
 type RunVerdict struct {
-	Top     string
+	Project string
 	At      time.Time
 	Verdict *judge.Verdict
 }
 
-// Compute scores the hook BLOCKs of project and the run verdicts of top
-// that fall in the last 24 hours. Each BLOCK and each refusing violation
-// counts 1; warnings and passes count 0.
-func Compute(evs []events.Event, runs []RunVerdict, project, top string, now time.Time) Anger {
+// Match selects what counts toward the score; an empty set means all.
+type Match struct {
+	Projects map[string]bool
+	Agents   map[string]bool
+}
+
+func (m Match) project(key string) bool { return len(m.Projects) == 0 || m.Projects[key] }
+func (m Match) agent(name string) bool  { return len(m.Agents) == 0 || m.Agents[name] }
+
+// Compute scores the hook BLOCKs and run verdicts that match and fall in the
+// last 24 hours. Each BLOCK and each refusing violation counts 1; warnings
+// and passes count 0. Events match by their Project, which callers set to the
+// project key. Runs carry no agent and count whenever their project matches.
+func Compute(evs []events.Event, runs []RunVerdict, match Match, now time.Time) Anger {
 	since := now.Add(-window)
 	var a Anger
 	for _, e := range evs {
-		if !e.IsBlock || e.Project != project || !e.At.After(since) {
+		if !e.IsBlock || !match.project(e.Project) || !match.agent(e.Agent) || !e.At.After(since) {
 			continue
 		}
 		a.Score++
 		a.LastViolationAt = later(a.LastViolationAt, e.At)
 	}
 	for _, r := range runs {
-		if r.Top != top || r.Verdict == nil || r.Verdict.Verdict == "error" || !r.At.After(since) {
+		if !match.project(r.Project) || r.Verdict == nil || r.Verdict.Verdict == "error" || !r.At.After(since) {
 			continue
 		}
 		blocks, _ := judge.Decide(r.Verdict)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -355,8 +356,14 @@ func (h *hub) sendRun(id string) {
 	h.send("run", run)
 }
 
+// currentFilter selects the current project until the stream follows the
+// console's filters.
+func (s *Server) currentFilter() filter {
+	return filter{projects: map[string]bool{project.KeyOf(s.top()): true}, agents: map[string]bool{}}
+}
+
 func (h *hub) sendAnger() {
-	a, err := h.s.computeAnger()
+	a, err := h.s.computeAnger(h.s.currentFilter())
 	if err != nil {
 		slog.Error("computing anger", "error", err)
 		return
@@ -386,15 +393,15 @@ func (h *hub) broadcast(msg []byte) {
 }
 
 func (h *hub) snapshot() ([]byte, error) {
-	evs, err := h.s.eventDTOs(defaultEventLimit)
+	evs, err := h.s.eventDTOs(filter{}, defaultEventLimit)
 	if err != nil {
 		return nil, fmt.Errorf("reading events: %w", err)
 	}
-	runs, err := h.s.runList()
+	runs, err := h.s.runList(h.s.currentFilter())
 	if err != nil {
 		return nil, fmt.Errorf("listing judge runs: %w", err)
 	}
-	a, err := h.s.computeAnger()
+	a, err := h.s.computeAnger(h.s.currentFilter())
 	if err != nil {
 		return nil, err
 	}

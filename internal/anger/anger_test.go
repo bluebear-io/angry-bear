@@ -37,7 +37,7 @@ func TestLevels(t *testing.T) {
 		{15, Furious, 0},
 	}
 	for _, c := range cases {
-		got := Compute(blocks(c.score), nil, "p", "/top", now)
+		got := Compute(blocks(c.score), nil, Match{}, now)
 		if got.Score != c.score || got.Level != c.level || got.Next != c.next {
 			t.Errorf("score %d: got %+v, want level %s next %d", c.score, got, c.level, c.next)
 		}
@@ -63,14 +63,14 @@ func TestComputeCounting(t *testing.T) {
 		{"other project", []events.Event{block("q", time.Minute)}, nil, 0},
 		{"no project", []events.Event{block("", time.Minute)}, nil, 0},
 		{"allow", []events.Event{{At: now, Action: "ALLOW", Project: "p"}}, nil, 0},
-		{"refusing verdict adds blocks only", nil, []RunVerdict{{Top: "/top", At: now, Verdict: refusing}}, 2},
-		{"other top", nil, []RunVerdict{{Top: "/other", At: now, Verdict: refusing}}, 0},
-		{"old verdict", nil, []RunVerdict{{Top: "/top", At: now.Add(-25 * time.Hour), Verdict: refusing}}, 0},
-		{"pass adds nothing", nil, []RunVerdict{{Top: "/top", At: now, Verdict: pass}}, 0},
-		{"event plus verdict", []events.Event{block("p", time.Minute)}, []RunVerdict{{Top: "/top", At: now, Verdict: refusing}}, 3},
+		{"refusing verdict adds blocks only", nil, []RunVerdict{{Project: "p", At: now, Verdict: refusing}}, 2},
+		{"other top", nil, []RunVerdict{{Project: "other", At: now, Verdict: refusing}}, 0},
+		{"old verdict", nil, []RunVerdict{{Project: "p", At: now.Add(-25 * time.Hour), Verdict: refusing}}, 0},
+		{"pass adds nothing", nil, []RunVerdict{{Project: "p", At: now, Verdict: pass}}, 0},
+		{"event plus verdict", []events.Event{block("p", time.Minute)}, []RunVerdict{{Project: "p", At: now, Verdict: refusing}}, 3},
 	}
 	for _, c := range cases {
-		if got := Compute(c.evs, c.runs, "p", "/top", now).Score; got != c.want {
+		if got := Compute(c.evs, c.runs, Match{Projects: map[string]bool{"p": true}}, now).Score; got != c.want {
 			t.Errorf("%s: score %d, want %d", c.name, got, c.want)
 		}
 	}
@@ -79,14 +79,14 @@ func TestComputeCounting(t *testing.T) {
 func TestComputeTimestamps(t *testing.T) {
 	refusing := &judge.Verdict{Verdict: "fail", Violations: []judge.Violation{{Severity: judge.SeverityAsk}}}
 	runs := []RunVerdict{
-		{Top: "/top", At: now.Add(-3 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
-		{Top: "/top", At: now.Add(-2 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
-		{Top: "/top", At: now.Add(-time.Hour), Verdict: refusing},
-		{Top: "/top", At: now.Add(-time.Minute), Verdict: &judge.Verdict{Verdict: "error"}},
-		{Top: "/top", At: now.Add(-30 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
-		{Top: "/top", At: now, Verdict: nil},
+		{Project: "p", At: now.Add(-3 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
+		{Project: "p", At: now.Add(-2 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
+		{Project: "p", At: now.Add(-time.Hour), Verdict: refusing},
+		{Project: "p", At: now.Add(-time.Minute), Verdict: &judge.Verdict{Verdict: "error"}},
+		{Project: "p", At: now.Add(-30 * time.Hour), Verdict: &judge.Verdict{Verdict: "pass"}},
+		{Project: "p", At: now, Verdict: nil},
 	}
-	got := Compute([]events.Event{block("p", 10*time.Minute)}, runs, "p", "/top", now)
+	got := Compute([]events.Event{block("p", 10*time.Minute)}, runs, Match{Projects: map[string]bool{"p": true}}, now)
 	if want := now.Add(-10 * time.Minute); !got.LastViolationAt.Equal(want) {
 		t.Errorf("LastViolationAt %v, want %v", got.LastViolationAt, want)
 	}
@@ -99,9 +99,33 @@ func TestComputeTimestamps(t *testing.T) {
 }
 
 func TestErrorVerdictIsNeitherViolationNorPass(t *testing.T) {
-	runs := []RunVerdict{{Top: "/top", At: now, Verdict: &judge.Verdict{Verdict: "error"}}}
-	got := Compute(nil, runs, "p", "/top", now)
+	runs := []RunVerdict{{Project: "p", At: now, Verdict: &judge.Verdict{Verdict: "error"}}}
+	got := Compute(nil, runs, Match{Projects: map[string]bool{"p": true}}, now)
 	if got.Score != 0 || !got.LastPassAt.IsZero() || !got.LastViolationAt.IsZero() {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestComputeMatch(t *testing.T) {
+	cursor := block("b", time.Minute)
+	cursor.Agent = "cursor"
+	claude := block("a", time.Minute)
+	claude.Agent = "claude"
+	old := block("a", 30*time.Hour)
+	evs := []events.Event{claude, cursor, old}
+	cases := []struct {
+		name  string
+		match Match
+		want  int
+	}{
+		{"all projects, 24h only", Match{}, 2},
+		{"one project", Match{Projects: map[string]bool{"a": true}}, 1},
+		{"one agent", Match{Agents: map[string]bool{"cursor": true}}, 1},
+		{"project and agent disagree", Match{Projects: map[string]bool{"a": true}, Agents: map[string]bool{"cursor": true}}, 0},
+	}
+	for _, c := range cases {
+		if got := Compute(evs, nil, c.match, now).Score; got != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
 	}
 }

@@ -5,14 +5,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
@@ -151,7 +154,7 @@ func TestEventsReadAndClear(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := "2026-01-02T03:04:05Z | proj | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
+	line := time.Now().UTC().Format(time.RFC3339) + " | proj | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
 	if err := os.WriteFile(filepath.Join(dir, "events.log"), []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +205,7 @@ func TestMissingBuildIs404(t *testing.T) {
 	}
 }
 
-func TestAngerCountsRecentBlocksOfThisProject(t *testing.T) {
+func TestAngerCountsRecentBlocks(t *testing.T) {
 	s, home, root := newTestServer(t, nil)
 	dir := filepath.Join(home, ".angry-bear")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -217,8 +220,8 @@ func TestAngerCountsRecentBlocksOfThisProject(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"score":1`) {
 		t.Fatalf("anger = %s", rec.Body)
 	}
-	if !strings.Contains(rec.Body.String(), `"project_root":"`+root+`"`) {
-		t.Fatalf("anger does not name its project %s: %s", root, rec.Body)
+	if strings.Contains(rec.Body.String(), "project_root") {
+		t.Fatalf("anger still names a project: %s", rec.Body)
 	}
 }
 
@@ -390,5 +393,179 @@ func TestAgentsLiveAndIdle(t *testing.T) {
 	}
 	if cursor.Installed || cursor.Live || cursor.LastHookAt.IsZero() {
 		t.Errorf("cursor = %+v, want not installed, not live, last hook set", cursor)
+	}
+}
+
+func writeEventLog(t *testing.T, home string, lines ...string) {
+	t.Helper()
+	appendTo(t, events.LogPath(home), strings.Join(lines, "\n")+"\n")
+}
+
+func eventLine(at time.Time, project, agent string) string {
+	return at.UTC().Format(time.RFC3339) + " | " + project + " | " + agent + " | abcd | Edit | main.go | BLOCK | go-standards"
+}
+
+type eventsResponse struct {
+	Data []struct {
+		Project string `json:"project"`
+		Agent   string `json:"agent"`
+		At      string `json:"at"`
+	} `json:"data"`
+}
+
+func getEvents(t *testing.T, s *Server, query string) eventsResponse {
+	t.Helper()
+	rec := do(t, s, "GET", "/api/events"+query, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/events%s = %d: %s", query, rec.Code, rec.Body)
+	}
+	var got eventsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestEventsFilteredByProjectAgentRange(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	nameA, nameB := filepath.Base(keyA), filepath.Base(keyB)
+	now := time.Now()
+	writeEventLog(t, home,
+		eventLine(now.Add(-3*24*time.Hour), nameA, "claude"),
+		eventLine(now.Add(-3*time.Hour), nameA, "claude"),
+		eventLine(now.Add(-2*time.Hour), keyB, "cursor"),
+		eventLine(now.Add(-time.Hour), nameB, "claude"),
+	)
+	cases := []struct {
+		name  string
+		query string
+		want  []string
+	}{
+		{"default range is 24h, newest first", "", []string{nameB, keyB, nameA}},
+		{"7d range adds the old event", "?range=7d", []string{nameB, keyB, nameA, nameA}},
+		{"project by key", "?project=" + url.QueryEscape(keyA), []string{nameA}},
+		{"path-keyed project matches its folder name and its key", "?project=" + url.QueryEscape(keyB), []string{nameB, keyB}},
+		{"agent", "?agent=cursor", []string{keyB}},
+		{"project and agent", "?project=" + url.QueryEscape(keyB) + "&agent=claude", []string{nameB}},
+		{"limit applies after filtering", "?project=" + url.QueryEscape(keyB) + "&limit=1", []string{nameB}},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, e := range getEvents(t, s, c.query).Data {
+			got = append(got, e.Project)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	if rec := do(t, s, "GET", "/api/events?range=1y", "", nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad range = %d, want 400", rec.Code)
+	}
+}
+
+func TestSkippedProjectEventsHidden(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	if err := engine.SetSkipped(home, keyB, true); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	writeEventLog(t, home, eventLine(now, filepath.Base(keyA), "claude"), eventLine(now, filepath.Base(keyB), "claude"))
+	for _, query := range []string{"", "?project=" + url.QueryEscape(keyB)} {
+		for _, e := range getEvents(t, s, query).Data {
+			if e.Project == filepath.Base(keyB) {
+				t.Errorf("query %q returned an event of the skipped project", query)
+			}
+		}
+	}
+}
+
+func TestAngerFilteredByProjectAndAgent(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	now := time.Now()
+	writeEventLog(t, home,
+		eventLine(now, filepath.Base(keyA), "claude"),
+		eventLine(now, filepath.Base(keyB), "cursor"),
+		eventLine(now, filepath.Base(keyB), "claude"),
+		eventLine(now.Add(-30*time.Hour), filepath.Base(keyA), "claude"),
+	)
+	cases := map[string]int{
+		"":                                  3,
+		"?project=" + url.QueryEscape(keyA): 1,
+		"?project=" + url.QueryEscape(keyB): 2,
+		"?agent=cursor":                     1,
+		"?range=bogus":                      3,
+	}
+	for query, want := range cases {
+		rec := do(t, s, "GET", "/api/anger"+query, "", nil)
+		var got struct {
+			Data struct {
+				Score int `json:"score"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Data.Score != want {
+			t.Errorf("anger%s: got %d, want %d", query, got.Data.Score, want)
+		}
+	}
+}
+
+func TestRunsFilteredByProject(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	writeRunOf(t, s, "run-a", keyA)
+	writeRunOf(t, s, "run-b", keyB)
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"run-a", "run-b"}},
+		{"?project=" + url.QueryEscape(keyA), []string{"run-a"}},
+		{"?project=" + url.QueryEscape(keyB), []string{"run-b"}},
+	}
+	for _, c := range cases {
+		rec := do(t, s, "GET", "/api/judge/runs"+c.query, "", nil)
+		var got struct {
+			Data []struct {
+				ID      string `json:"id"`
+				Project string `json:"project"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range got.Data {
+			ids = append(ids, r.ID)
+			if want := map[string]string{"run-a": keyA, "run-b": keyB}[r.ID]; r.Project != want {
+				t.Errorf("run %s project = %q, want %q", r.ID, r.Project, want)
+			}
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, c.want) {
+			t.Errorf("runs%s: got %v, want %v", c.query, ids, c.want)
+		}
+	}
+}
+
+func TestRunsFilteredBySince(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, _ := recordProjects(t, home)
+	dir := writeRunOf(t, s, "old", keyA)
+	meta := `{"id":"old","top":` + jsonString(keyA) + `,"started":"` + time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339) + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, s, "GET", "/api/judge/runs", "", nil)
+	if strings.TrimSpace(rec.Body.String()) != `{"data":[]}` {
+		t.Fatalf("24h runs = %s, want none", rec.Body)
+	}
+	rec = do(t, s, "GET", "/api/judge/runs?range=7d", "", nil)
+	if !strings.Contains(rec.Body.String(), `"id":"old"`) {
+		t.Fatalf("7d runs = %s, want old", rec.Body)
 	}
 }

@@ -15,15 +15,8 @@ type filter struct {
 }
 
 func parseFilter(r *http.Request, now time.Time) (filter, error) {
-	q := r.URL.Query()
-	f := filter{projects: map[string]bool{}, agents: map[string]bool{}}
-	for _, key := range q["project"] {
-		f.projects[key] = true
-	}
-	for _, agent := range q["agent"] {
-		f.agents[agent] = true
-	}
-	switch q.Get("range") {
+	f := parseSelection(r)
+	switch r.URL.Query().Get("range") {
 	case "", "24h":
 		f.since = now.Add(-24 * time.Hour)
 	case "7d":
@@ -32,6 +25,20 @@ func parseFilter(r *http.Request, now time.Time) (filter, error) {
 		return filter{}, errors.New("range must be 24h or 7d")
 	}
 	return f, nil
+}
+
+// parseSelection reads the project and agent sets only, for endpoints that
+// ignore the time range.
+func parseSelection(r *http.Request) filter {
+	q := r.URL.Query()
+	f := filter{projects: map[string]bool{}, agents: map[string]bool{}}
+	for _, key := range q["project"] {
+		f.projects[key] = true
+	}
+	for _, agent := range q["agent"] {
+		f.agents[agent] = true
+	}
+	return f
 }
 
 // matchProject hides a skipped project even when it is listed, so its old

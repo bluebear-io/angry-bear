@@ -279,7 +279,7 @@ func jsonString(v string) string {
 func TestSnapshotIgnoresHalfWrittenLine(t *testing.T) {
 	s, home, _ := newTestServer(t, nil)
 	appendTo(t, events.LogPath(home), blockLine+blockLine[:len(blockLine)-4])
-	evs, err := s.eventDTOs(defaultEventLimit)
+	evs, err := s.eventDTOs(filter{}, defaultEventLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func writeRunOf(t *testing.T, s *Server, id, top string) string {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"id":` + jsonString(id) + `,"top":` + jsonString(top) + `}`
+	meta := `{"id":` + jsonString(id) + `,"top":` + jsonString(top) + `,"started":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
 	if err := os.WriteFile(filepath.Join(runDir, "run.json"), []byte(meta), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestRunsListOnlyTheCurrentProject(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
 	writeRunOf(t, s, "mine", s.top())
 	writeRunOf(t, s, "theirs", "/some/other/repo")
-	runs, err := s.runList()
+	runs, err := s.runList(s.currentFilter())
 	if err != nil {
 		t.Fatal(err)
 	}

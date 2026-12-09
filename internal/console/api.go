@@ -291,22 +291,31 @@ func readEvents(path string) ([]events.Event, error) {
 	return events.ParseAll(lines), nil
 }
 
-func (s *Server) eventDTOs(limit int) ([]eventDTO, error) {
+// eventDTOs is the events that match f, newest first, at most limit.
+func (s *Server) eventDTOs(f filter, limit int) ([]eventDTO, error) {
 	evs, err := readEvents(s.eventsPath())
 	if err != nil {
 		return nil, err
 	}
-	if len(evs) > limit {
-		evs = evs[len(evs)-limit:]
+	sc, err := s.newScope(f)
+	if err != nil {
+		return nil, err
 	}
-	out := make([]eventDTO, 0, len(evs))
-	for _, e := range evs {
-		out = append(out, toEventDTO(e))
+	out := []eventDTO{}
+	for i := len(evs) - 1; i >= 0 && len(out) < limit; i-- {
+		if sc.matchEvent(evs[i]) {
+			out = append(out, toEventDTO(evs[i]))
+		}
 	}
 	return out, nil
 }
 
 func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) {
+	f, err := parseFilter(r, time.Now())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	limit := defaultEventLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -316,7 +325,7 @@ func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	out, err := s.eventDTOs(limit)
+	out, err := s.eventDTOs(f, limit)
 	if err != nil {
 		serverError(w, "reading events", err)
 		return
@@ -363,29 +372,37 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	writeData(w, p.Global)
 }
 
-// runsDir is where the current project's judge records its runs.
+// runsDir is where the judge records its runs. Its state dir is machine-wide,
+// shared by every repository.
 func (s *Server) runsDir() string {
-	p := s.project()
-	set := judge.Resolve(p.Global.Judge, s.opts.Home, s.top(), p.Global.SkillPaths)
-	return filepath.Join(set.StateDir, "runs")
+	cfg, err := engine.LoadGlobalDefaults()
+	if err != nil {
+		slog.Error("loading global config for the judge runs dir", "error", err)
+		cfg = &engine.GlobalConfig{}
+	}
+	return filepath.Join(judge.Resolve(cfg.Judge, s.opts.Home, "", nil).StateDir, "runs")
 }
 
-// runList is every recorded run of the current project with its summary,
-// newest first. The judge state dir is shared by every repository, so runs
-// are matched by their top. A run whose events cannot be read is left out, as
-// the anger score leaves it out.
-func (s *Server) runList() ([]runDTO, error) {
+// runList is the recorded runs that match f with their summary, newest
+// first. The judge state dir is shared by every repository, so runs are
+// matched by the project of their top. A run whose events cannot be read is
+// left out, as the anger score leaves it out.
+func (s *Server) runList(f filter) ([]runDTO, error) {
 	metas, err := judge.ListRuns(s.runsDir())
 	if err != nil {
 		return nil, err
 	}
-	top := s.top()
+	sc, err := s.newScope(f)
+	if err != nil {
+		return nil, err
+	}
 	runs := []runDTO{}
 	for _, m := range metas {
-		if m.Top != top {
+		key := sc.runKey(m.Top)
+		if !sc.matchRunProject(key) || m.Started.Before(f.since) {
 			continue
 		}
-		run, err := s.readRunDTO(m.ID)
+		run, err := s.readRunDTOOf(m.ID, key)
 		if err != nil {
 			slog.Warn("skipping unreadable judge run", "run", m.ID, "error", err)
 			continue
@@ -396,7 +413,12 @@ func (s *Server) runList() ([]runDTO, error) {
 }
 
 func (s *Server) getRuns(w http.ResponseWriter, r *http.Request) {
-	runs, err := s.runList()
+	f, err := parseFilter(r, time.Now())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	runs, err := s.runList(f)
 	if err != nil {
 		serverError(w, "listing judge runs", err)
 		return
@@ -423,7 +445,6 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 }
 
 type angerDTO struct {
-	ProjectRoot     string     `json:"project_root"`
 	Score           int        `json:"score"`
 	Level           string     `json:"level"`
 	Next            int        `json:"next"`
@@ -438,13 +459,24 @@ func optTime(t time.Time) *time.Time {
 	return &t
 }
 
-func (s *Server) computeAnger() (angerDTO, error) {
-	p := s.project()
+// computeAnger scores the last 24 hours of the projects and agents f selects;
+// f.since is ignored.
+func (s *Server) computeAnger(f filter) (angerDTO, error) {
 	evs, err := readEvents(s.eventsPath())
 	if err != nil {
 		return angerDTO{}, fmt.Errorf("reading events: %w", err)
 	}
-	top := s.top()
+	sc, err := s.newScope(f)
+	if err != nil {
+		return angerDTO{}, err
+	}
+	var scored []events.Event
+	for _, e := range evs {
+		e.Project = sc.eventKey(e.Project)
+		if !sc.skipped[e.Project] {
+			scored = append(scored, e)
+		}
+	}
 	runsDir := s.runsDir()
 	runs, err := judge.ListRuns(runsDir)
 	if err != nil {
@@ -452,6 +484,10 @@ func (s *Server) computeAnger() (angerDTO, error) {
 	}
 	var verdicts []anger.RunVerdict
 	for _, m := range runs {
+		key := sc.runKey(m.Top)
+		if sc.skipped[key] {
+			continue
+		}
 		_, rev, err := judge.ReadRun(runsDir, m.ID)
 		if err != nil {
 			slog.Warn("skipping unreadable judge run", "run", m.ID, "error", err)
@@ -459,32 +495,24 @@ func (s *Server) computeAnger() (angerDTO, error) {
 		}
 		for _, e := range rev {
 			if e.Type == judge.EventVerdict && e.Verdict != nil {
-				verdicts = append(verdicts, anger.RunVerdict{Top: m.Top, At: e.At, Verdict: e.Verdict})
+				verdicts = append(verdicts, anger.RunVerdict{Project: key, At: e.At, Verdict: e.Verdict})
 			}
 		}
 	}
-	a := anger.Compute(evs, verdicts, hookProjectName(p.Root), top, time.Now())
+	a := anger.Compute(scored, verdicts, anger.Match{Projects: f.projects, Agents: f.agents}, time.Now())
 	return angerDTO{
-		ProjectRoot: p.Root, Score: a.Score, Level: string(a.Level), Next: a.Next,
+		Score: a.Score, Level: string(a.Level), Next: a.Next,
 		LastViolationAt: optTime(a.LastViolationAt), LastPassAt: optTime(a.LastPassAt),
 	}, nil
 }
 
 func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
-	a, err := s.computeAnger()
+	a, err := s.computeAnger(parseSelection(r))
 	if err != nil {
 		serverError(w, "computing anger", err)
 		return
 	}
 	writeData(w, a)
-}
-
-// hookProjectName is the project name the hooks write to events.log.
-func hookProjectName(root string) string {
-	if repo := engine.ResolveRepoIdentity(root); repo != nil {
-		return repo.Slug
-	}
-	return filepath.Base(root)
 }
 
 // topOf is the git top-level of root, which keys judge runs; root itself when

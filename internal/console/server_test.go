@@ -1388,7 +1388,9 @@ func TestProjectContextRejectsBadPicks(t *testing.T) {
 }
 
 type checksBody struct {
-	Skills []struct {
+	MachineAvailable bool   `json:"machine_available"`
+	MachineReason    string `json:"machine_reason"`
+	Skills           []struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		Global      bool   `json:"global"`
@@ -1504,6 +1506,35 @@ func TestProjectChecksAddEditDelete(t *testing.T) {
 	rec = do(t, s, "PUT", u, `{"skill":"x","pattern":"","destination":"repo"}`, authed)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty pattern = %d, want 400", rec.Code)
+	}
+}
+
+func TestProjectChecksSayWhetherThisMachineCanHoldThem(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	demoRepo(t, home)
+	got := decodeChecks(t, do(t, s, "GET", projectURL(demoKey, "checks"), "", nil))
+	if !got.MachineAvailable || got.MachineReason != "" {
+		t.Fatalf("a project with a remote: available=%v reason=%q", got.MachineAvailable, got.MachineReason)
+	}
+
+	root := t.TempDir()
+	out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	key := project.KeyOf(root)
+	err = project.Record(home, key, root, "claude", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := projectURL(key, "checks")
+	got = decodeChecks(t, do(t, s, "GET", u, "", nil))
+	refused := do(t, s, "PUT", u, `{"skill":"x","pattern":"**","destination":"machine"}`, authed)
+	if refused.Code != http.StatusBadRequest {
+		t.Fatalf("machine check without a remote = %d, want 400", refused.Code)
+	}
+	if got.MachineAvailable || got.MachineReason == "" || !strings.Contains(refused.Body.String(), got.MachineReason) {
+		t.Fatalf("no remote: available=%v reason=%q, refusal %s", got.MachineAvailable, got.MachineReason, refused.Body)
 	}
 }
 

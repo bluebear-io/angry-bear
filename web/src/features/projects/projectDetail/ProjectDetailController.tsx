@@ -21,9 +21,6 @@ export type ProjectDetailControllerProps = {
 
 const CLOSED: EditorState = { mode: 'closed' }
 
-const statusOf = (error: unknown): unknown =>
-  typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined
-
 export const ProjectDetailController = ({ projectKey }: ProjectDetailControllerProps) => {
   const projects = useGetProjectsQuery()
   const [setSkipped, { isLoading: skipping }] = useSetProjectSkippedMutation()
@@ -36,7 +33,6 @@ export const ProjectDetailController = ({ projectKey }: ProjectDetailControllerP
   const [checkError, setCheckError] = useState<string>()
   const [contextError, setContextError] = useState<string>()
   const [skipError, setSkipError] = useState<string>()
-  const [machineUnavailable, setMachineUnavailable] = useState<string>()
 
   const project = useMemo(() => {
     const found = projects.data?.find((candidate) => candidate.key === projectKey)
@@ -52,6 +48,8 @@ export const ProjectDetailController = ({ projectKey }: ProjectDetailControllerP
   const loadable = project.kind === 'ready' && project.data !== null && !project.data.skipped
   const checks = useGetProjectChecksQuery(projectKey, { skip: !loadable })
   const context = useGetProjectContextQuery(projectKey, { skip: !loadable })
+  const machineUnavailable =
+    checks.data && !checks.data.machineAvailable ? (checks.data.machineReason ?? '') : undefined
 
   const clearErrors = () => {
     setCheckError(undefined)
@@ -106,12 +104,7 @@ export const ProjectDetailController = ({ projectKey }: ProjectDetailControllerP
       }).unwrap()
       setEditor(CLOSED)
     } catch (error) {
-      const message = errorMessage(error)
-      // The server refuses this machine only for a project with no remote.
-      if (draft.destination === 'machine' && statusOf(error) === 400) {
-        setMachineUnavailable(message)
-      }
-      setCheckError(message)
+      setCheckError(errorMessage(error))
     }
   }
 

@@ -13,6 +13,7 @@ const ENCODED = encodeURIComponent(KEY)
 const BASE = `/api/projects/${ENCODED}`
 
 const checks = {
+  machine_available: true,
   skills: [
     {
       name: 'errors-wrapped',
@@ -138,14 +139,13 @@ describe('ProjectDetailController', () => {
     )
   })
 
-  it('replaces the edited check and turns off this machine when the project has no remote', async () => {
+  it('replaces the edited check with one saved on this machine', async () => {
     serveProject()
-    const bodies: unknown[] = []
-    const noRemote = 'this project has no remote, so it has no machine-level rules'
+    let body: unknown
     server.use(
       http.put(`${BASE}/checks`, async ({ request }) => {
-        bodies.push(await request.json())
-        return HttpResponse.json({ error: noRemote }, { status: 400 })
+        body = await request.json()
+        return HttpResponse.json(checks)
       })
     )
     renderPage()
@@ -157,15 +157,29 @@ describe('ProjectDetailController', () => {
     pickDestination(/this machine/)
     fireEvent.click(screen.getByRole('button', { name: 'Save check' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(noRemote)
-    expect(bodies).toEqual([
-      {
+    await waitFor(() =>
+      expect(body).toEqual({
         skill: 'errors-wrapped',
         pattern: 'main.go',
         destination: 'machine',
         replace: { pattern: '**/*.go', destination: 'repo' },
-      },
-    ])
+      })
+    )
+  })
+
+  it('turns off this machine, with the reason, for a project the server says cannot use it', async () => {
+    serveProject()
+    const noRemote = 'this project has no remote, so it has no machine-level rules'
+    server.use(
+      http.get(`${BASE}/checks`, () =>
+        HttpResponse.json({ ...checks, machine_available: false, machine_reason: noRemote })
+      )
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check files with a skill' }))
+
+    expect(screen.getByText(new RegExp(noRemote))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: 'Saved in' }))
     expect(screen.getByRole('option', { name: /this machine/ })).toHaveAttribute(
       'aria-disabled',

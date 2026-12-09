@@ -19,7 +19,7 @@ import type { CheckDraft } from '../types'
 export type CheckFormViewProps = {
   draft: CheckDraft
   skillNames: string[]
-  // Why this machine cannot hold checks, once the server said so.
+  // Why this machine cannot hold checks, as the server says.
   machineUnavailable: string | undefined
   picker: ReactNode
   canSubmit: boolean

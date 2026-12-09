@@ -297,7 +297,12 @@ type RawProjectContext = { always: RawContextFile[]; picked: RawContextFile[] }
 type RawCheck = { pattern: string; destination: RuleDestination }
 // global: the skill lies outside the project, at user level.
 type RawCheckSkill = { name: string; description: string; global: boolean; checks: RawCheck[] }
-type RawProjectChecks = { skills: RawCheckSkill[] }
+// machine_reason: why checks cannot be saved on this machine (no git remote).
+type RawProjectChecks = {
+  machine_available: boolean
+  machine_reason?: string
+  skills: RawCheckSkill[]
+}
 
 export type DetectedProject = DeepCamelCase<Omit<RawDetectedProject, 'agents'>> & {
   agents: RawDetectedProject['agents']

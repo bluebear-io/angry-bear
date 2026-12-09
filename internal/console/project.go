@@ -217,8 +217,12 @@ type checkSkillDTO struct {
 	Checks      []checkDTO `json:"checks"`
 }
 
+// MachineReason says why checks cannot be saved on this machine, in the
+// words a save there is refused with.
 type checksDTO struct {
-	Skills []checkSkillDTO `json:"skills"`
+	MachineAvailable bool            `json:"machine_available"`
+	MachineReason    string          `json:"machine_reason,omitempty"`
+	Skills           []checkSkillDTO `json:"skills"`
 }
 
 // checkTools are the rule tools one check writes.
@@ -271,8 +275,9 @@ func (s *Server) checksDTO(root, key string) (checksDTO, error) {
 	if err != nil {
 		return checksDTO{}, err
 	}
+	machineReason := destinationProblem(p, workspace.DestMachine)
 	destinations := []string{workspace.DestRepo}
-	if p.RepoConfigDir != "" {
+	if machineReason == "" {
 		destinations = append(destinations, workspace.DestMachine)
 	}
 	checks := map[string][]checkDTO{}
@@ -295,7 +300,7 @@ func (s *Server) checksDTO(root, key string) (checksDTO, error) {
 	if err != nil {
 		return checksDTO{}, fmt.Errorf("resolving %s: %w", root, err)
 	}
-	out := checksDTO{Skills: []checkSkillDTO{}}
+	out := checksDTO{MachineAvailable: machineReason == "", MachineReason: machineReason, Skills: []checkSkillDTO{}}
 	index := map[string]int{}
 	for _, sk := range skills {
 		global := !inside(realRoot, sk.Source)

@@ -19,6 +19,8 @@ describe('judge runs', () => {
               },
             ],
           }}
+          showProject={false}
+          projectNames={{}}
         />
       </FixtureRouter>
     )

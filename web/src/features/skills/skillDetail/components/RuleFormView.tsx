@@ -13,6 +13,7 @@ import { StateMessageView } from '@components/composite/display/StateMessageView
 import { DESTINATION_LABELS, TOOL_OPTIONS } from '../../consts'
 import { withCurrent } from '../../utils'
 import type { RuleDestination } from '@api/apiTypes'
+import type { FilterOption } from '@components/composite/controls/inputs/FilterSelectView'
 import type { RuleDraft } from '../../types'
 
 export type RuleFormViewProps = {
@@ -20,6 +21,8 @@ export type RuleFormViewProps = {
   submitLabel: string
   draft: RuleDraft
   agentOptions: string[]
+  // Shown only when the rule's project can be chosen, that is, for a new rule.
+  projectOptions: FilterOption[] | undefined
   canSubmit: boolean
   submitting: boolean
   errorMessage: string | undefined
@@ -35,6 +38,7 @@ export const RuleFormView = ({
   submitLabel,
   draft,
   agentOptions,
+  projectOptions,
   canSubmit,
   submitting,
   errorMessage,
@@ -93,6 +97,10 @@ export const RuleFormView = ({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid gap-4 md:grid-cols-2">
+          {projectOptions &&
+            renderSelect('rule-project', 'Project', draft.project, projectOptions, (project) =>
+              onChange({ project })
+            )}
           {renderSelect(
             'rule-tool',
             'Tool',

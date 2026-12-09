@@ -15,7 +15,6 @@ import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { StateMessageView } from '@components/composite/display/StateMessageView'
 import { SETTING_DESCRIPTIONS } from './consts'
 import type { ReactNode } from 'react'
-import type { EditableLevel } from '@api/apiTypes'
 import type { QueryState } from '@shared/utils/queryState'
 import type { SettingsDraft } from './types'
 
@@ -23,7 +22,10 @@ export type SettingsViewProps = {
   // Ready carries no data: the form edits `draft`.
   settings: QueryState<null>
   draft: SettingsDraft
-  level: EditableLevel
+  // The selection has no one settings file to write: the form only shows values.
+  readOnly: boolean
+  hint: string
+  savedMessage: string
   agentOptions: string[]
   canSave: boolean
   saving: boolean
@@ -36,7 +38,9 @@ export type SettingsViewProps = {
 export const SettingsView = ({
   settings,
   draft,
-  level,
+  readOnly,
+  hint,
+  savedMessage,
   agentOptions,
   canSave,
   saving,
@@ -68,17 +72,29 @@ export const SettingsView = ({
         id={id}
         inputMode="numeric"
         value={value}
+        disabled={readOnly}
         aria-invalid={!/^\d+$/.test(value.trim())}
         onChange={(event) => onDraftChange({ [field]: event.target.value })}
       />
     )
 
-  const renderLevel = () => (
+  const renderHint = () => (
     <Text variant="bodySmall" color="muted">
-      {level === 'none'
-        ? 'Select no project, or one project with a remote, to edit settings.'
-        : `Saving to the ${level} config.`}
+      {hint}
     </Text>
+  )
+
+  const renderActions = () => (
+    <div className="flex items-center gap-3">
+      <Button disabled={!canSave || saving} onClick={onSave}>
+        Save settings
+      </Button>
+      {saved && (
+        <Text variant="bodySmall" color="muted" role="status">
+          {savedMessage}
+        </Text>
+      )}
+    </div>
   )
 
   const renderForm = () => (
@@ -87,7 +103,7 @@ export const SettingsView = ({
         <CardTitle>Configuration</CardTitle>
       </CardHeader>
       <CardContent className="flex max-w-xl flex-col gap-5">
-        {renderLevel()}
+        {renderHint()}
         {renderNumberField(
           'setting-skill-ttl',
           'Skill TTL (minutes)',
@@ -108,6 +124,7 @@ export const SettingsView = ({
           SETTING_DESCRIPTIONS.defaultAgent,
           <Select
             value={draft.defaultAgent}
+            disabled={readOnly}
             onValueChange={(defaultAgent) => onDraftChange({ defaultAgent })}
           >
             <SelectTrigger id="setting-default-agent" className="w-full">
@@ -123,16 +140,7 @@ export const SettingsView = ({
           </Select>
         )}
         {saveError && <StateMessageView kind="error" message={saveError} />}
-        <div className="flex items-center gap-3">
-          <Button disabled={!canSave || saving} onClick={onSave}>
-            Save settings
-          </Button>
-          {saved && (
-            <Text variant="bodySmall" color="muted" role="status">
-              Saved to {level} config.
-            </Text>
-          )}
-        </div>
+        {!readOnly && renderActions()}
       </CardContent>
     </Card>
   )

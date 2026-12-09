@@ -3,7 +3,7 @@ import { useGetProjectsQuery, useGetRulesQuery, useGetSkillsQuery } from '@api/a
 import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { toQueryState } from '@shared/utils/queryState'
 import { SkillsView } from './SkillsView'
-import { buildSkillRows } from './utils'
+import { buildSkillSections } from './utils'
 
 export const SkillsController = () => {
   const { queryArg } = useGlobalFilters()
@@ -12,12 +12,12 @@ export const SkillsController = () => {
   const projects = useGetProjectsQuery()
 
   const state = useMemo(() => {
-    const rows =
+    const sections =
       skills.data && rules.data && projects.data
-        ? buildSkillRows(skills.data, rules.data, projects.data)
+        ? buildSkillSections(skills.data, rules.data, projects.data)
         : undefined
-    return toQueryState(rows, [skills.error, rules.error, projects.error])
+    return toQueryState(sections, [skills.error, rules.error, projects.error])
   }, [skills.data, rules.data, projects.data, skills.error, rules.error, projects.error])
 
-  return <SkillsView skills={state} />
+  return <SkillsView sections={state} />
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { FixtureRouter } from '@test/fixtureRouter'
 import { SkillsView } from './SkillsView'
-import type { SkillRow } from './types'
+import type { SkillRow, SkillSection } from './types'
 
 const rows: SkillRow[] = [
   {
@@ -27,11 +27,16 @@ const rows: SkillRow[] = [
   },
 ]
 
+const sections: SkillSection[] = [
+  { project: 'github.com/bluebear-io/angry-bear', name: 'angry-bear', rows },
+  { project: 'github.com/bluebear-io/handler', name: 'handler', rows: [] },
+]
+
 const inRouter = (view: ReactNode) => <FixtureRouter path="/skills">{view}</FixtureRouter>
 
 export default {
-  Ready: inRouter(<SkillsView skills={{ kind: 'ready', data: rows }} />),
-  Empty: inRouter(<SkillsView skills={{ kind: 'ready', data: [] }} />),
-  Loading: inRouter(<SkillsView skills={{ kind: 'loading' }} />),
-  Error: inRouter(<SkillsView skills={{ kind: 'error', message: 'Request failed (500)' }} />),
+  Ready: inRouter(<SkillsView sections={{ kind: 'ready', data: sections }} />),
+  Empty: inRouter(<SkillsView sections={{ kind: 'ready', data: [] }} />),
+  Loading: inRouter(<SkillsView sections={{ kind: 'loading' }} />),
+  Error: inRouter(<SkillsView sections={{ kind: 'error', message: 'Request failed (500)' }} />),
 }

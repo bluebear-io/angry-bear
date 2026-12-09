@@ -8,9 +8,7 @@ export const uniqueValues = (events: AngerEvent[], column: EventFilterColumn): s
 
 export const optionsByColumn = (events: AngerEvent[]): Record<EventFilterColumn, string[]> => ({
   action: uniqueValues(events, 'action'),
-  project: uniqueValues(events, 'project'),
   session: uniqueValues(events, 'session'),
-  agent: uniqueValues(events, 'agent'),
   tool: uniqueValues(events, 'tool'),
   skill: uniqueValues(events, 'skill'),
 })

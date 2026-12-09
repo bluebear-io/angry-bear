@@ -42,7 +42,7 @@ const renderValue = (value: string) => (
   </Text>
 )
 
-export const RUN_COLUMNS: ColumnSpec<RunListItem>[] = [
+const COLUMNS: ColumnSpec<RunListItem>[] = [
   {
     id: 'push',
     header: 'Push',
@@ -91,3 +91,20 @@ export const RUN_COLUMNS: ColumnSpec<RunListItem>[] = [
     render: (run) => <TruncationTooltipCell content={formatStarted(run.started)} />,
   },
 ]
+
+// projectNames maps a project key to its name; a run of a project the list no
+// longer has shows its key.
+export const runColumns = (
+  showProject: boolean,
+  projectNames: Record<string, string>
+): ColumnSpec<RunListItem>[] => {
+  if (!showProject) return COLUMNS
+  const [push, ...rest] = COLUMNS
+  const project: ColumnSpec<RunListItem> = {
+    id: 'project',
+    header: 'Project',
+    width: 'md',
+    render: (run) => <TruncationTooltipCell content={projectNames[run.project] ?? run.project} />,
+  }
+  return [push, project, ...rest]
+}

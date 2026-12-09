@@ -10,9 +10,7 @@ const props: EventsViewProps = {
   filters: NO_FILTERS,
   options: {
     action: ['ALLOW', 'BLOCK', 'EXPIRE', 'LOAD'],
-    project: ['angry-bear'],
     session: ['a1b2c3d4'],
-    agent: ['claude'],
     tool: ['Edit', 'Skill'],
     skill: ['go-coding-standards'],
   },

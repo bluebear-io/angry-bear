@@ -7,7 +7,7 @@ import type {
   RuleGroup,
   SkillGroup,
 } from '@api/apiTypes'
-import type { RuleDraft, SkillRow, SkillScope } from './types'
+import type { ProjectRule, RuleDraft, SkillRow, SkillScope, SkillSection } from './types'
 
 export const scopeOf = (source: string, projectRoots: string[]): SkillScope =>
   projectRoots.some((root) => source === root || source.startsWith(`${root}/`))
@@ -27,17 +27,18 @@ export const destinationOf = (rule: Rule): RuleDestination | undefined => {
   }
 }
 
-// Project skills first, like the terminal's PROJECT and GLOBAL sections.
-export const buildSkillRows = (
+// One section per project, in the server's order; within it, project skills
+// first, like the terminal's PROJECT and GLOBAL sections.
+export const buildSkillSections = (
   groups: SkillGroup[],
   ruleGroups: RuleGroup[],
   projects: DetectedProject[]
-): SkillRow[] =>
-  groups
-    .flatMap((group) => {
-      const roots = projects.find((project) => project.key === group.project)?.roots ?? []
-      const rules = ruleGroups.find((ruleGroup) => ruleGroup.project === group.project)?.rules ?? []
-      return group.skills.map((skill): SkillRow => {
+): SkillSection[] =>
+  groups.map((group) => {
+    const roots = projects.find((project) => project.key === group.project)?.roots ?? []
+    const rules = ruleGroups.find((ruleGroup) => ruleGroup.project === group.project)?.rules ?? []
+    const rows = group.skills
+      .map((skill): SkillRow => {
         const own = rules.filter((rule) => rule.skill === skill.name)
         return {
           project: group.project,
@@ -50,10 +51,26 @@ export const buildSkillRows = (
           loadedBy: skill.loadedBy,
         }
       })
-    })
-    .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'project' ? -1 : 1))
+      .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'project' ? -1 : 1))
+    return { project: group.project, name: group.name, rows }
+  })
 
-export const newDraft = (defaultAgent: string): RuleDraft => ({
+// The skill's rules in every listed project, each tagged with its project.
+export const skillRules = (
+  ruleGroups: RuleGroup[],
+  skillGroups: SkillGroup[],
+  skill: string
+): ProjectRule[] =>
+  ruleGroups.flatMap((ruleGroup) => {
+    const projectName =
+      skillGroups.find((group) => group.project === ruleGroup.project)?.name ?? ruleGroup.project
+    return ruleGroup.rules
+      .filter((rule) => rule.skill === skill)
+      .map((rule) => ({ ...rule, project: ruleGroup.project, projectName }))
+  })
+
+export const newDraft = (project: string, defaultAgent: string): RuleDraft => ({
+  project,
   tool: 'Edit',
   path: '**',
   command: '',
@@ -61,7 +78,8 @@ export const newDraft = (defaultAgent: string): RuleDraft => ({
   destination: 'machine',
 })
 
-export const draftFromRule = (rule: Rule, destination: RuleDestination): RuleDraft => ({
+export const draftFromRule = (rule: ProjectRule, destination: RuleDestination): RuleDraft => ({
+  project: rule.project,
   tool: rule.tool,
   path: rule.path,
   command: rule.command ?? '',
@@ -69,12 +87,13 @@ export const draftFromRule = (rule: Rule, destination: RuleDestination): RuleDra
   destination,
 })
 
-export const isDraftValid = (draft: RuleDraft): boolean => draft.path.trim() !== ''
+export const isDraftValid = (draft: RuleDraft): boolean =>
+  draft.project !== '' && draft.path.trim() !== ''
 
-export const ruleArgFromDraft = (project: string, skill: string, draft: RuleDraft): AddRuleArg => {
+export const ruleArgFromDraft = (skill: string, draft: RuleDraft): AddRuleArg => {
   const command = draft.command.trim()
   return {
-    project,
+    project: draft.project,
     rule: {
       tool: draft.tool,
       path: draft.path.trim(),

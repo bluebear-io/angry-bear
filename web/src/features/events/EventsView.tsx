@@ -58,7 +58,7 @@ export const EventsView = ({
     visibleEvents.length === 0 ? (
       <StateMessageView kind="empty" message="No matching events." />
     ) : (
-      <EventsTableView events={visibleEvents} variant="full" />
+      <EventsTableView events={visibleEvents} variant="full" showProject />
     )
 
   const renderBody = () => (
@@ -75,7 +75,7 @@ export const EventsView = ({
     <div className="flex flex-col gap-4">
       <PageHeaderView
         title="Events"
-        description="Hook activity of every project, newest first."
+        description="Hook activity of the projects and agents the filter selects, newest first."
         actions={
           <Button
             variant="outline"

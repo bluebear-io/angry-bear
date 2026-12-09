@@ -4,7 +4,9 @@ import type { SettingsViewProps } from './SettingsView'
 const props: SettingsViewProps = {
   settings: { kind: 'ready', data: null },
   draft: { skillTtlMinutes: '30', stateTtlHours: '24', defaultAgent: '*' },
-  level: 'project',
+  readOnly: false,
+  hint: 'These values override the machine defaults for angry-bear only.',
+  savedMessage: 'Saved the settings of angry-bear.',
   agentOptions: ['*', 'claude', 'cursor'],
   canSave: true,
   saving: false,
@@ -16,8 +18,21 @@ const props: SettingsViewProps = {
 
 export default {
   Project: <SettingsView {...props} />,
-  Global: <SettingsView {...props} level="global" />,
-  NotEditable: <SettingsView {...props} level="none" canSave={false} />,
+  Global: (
+    <SettingsView
+      {...props}
+      hint="These are the machine defaults. Every project uses them unless it overrides a value."
+      savedMessage="Saved the machine defaults."
+    />
+  ),
+  SeveralProjects: (
+    <SettingsView
+      {...props}
+      readOnly
+      canSave={false}
+      hint="Pick one project to edit its settings, or clear the project filter to edit the machine defaults."
+    />
+  ),
   InvalidNumber: (
     <SettingsView {...props} canSave={false} draft={{ ...props.draft, skillTtlMinutes: 'abc' }} />
   ),

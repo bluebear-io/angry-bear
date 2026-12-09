@@ -35,25 +35,39 @@ const runs: RunListItem[] = [
   },
 ]
 
+const single = { showProject: false, projectNames: {} }
+
 export default {
   Populated: (
     <FixtureRouter>
-      <JudgeRunsView runs={{ kind: 'ready', data: runs }} />
+      <JudgeRunsView runs={{ kind: 'ready', data: runs }} {...single} />
+    </FixtureRouter>
+  ),
+  SeveralProjects: (
+    <FixtureRouter>
+      <JudgeRunsView
+        runs={{ kind: 'ready', data: runs }}
+        showProject
+        projectNames={{ 'github.com/bluebear-io/angry-bear': 'angry-bear' }}
+      />
     </FixtureRouter>
   ),
   Empty: (
     <FixtureRouter>
-      <JudgeRunsView runs={{ kind: 'ready', data: [] }} />
+      <JudgeRunsView runs={{ kind: 'ready', data: [] }} {...single} />
     </FixtureRouter>
   ),
   Loading: (
     <FixtureRouter>
-      <JudgeRunsView runs={{ kind: 'loading' }} />
+      <JudgeRunsView runs={{ kind: 'loading' }} {...single} />
     </FixtureRouter>
   ),
   Failed: (
     <FixtureRouter>
-      <JudgeRunsView runs={{ kind: 'error', message: 'listing judge runs: permission denied' }} />
+      <JudgeRunsView
+        runs={{ kind: 'error', message: 'listing judge runs: permission denied' }}
+        {...single}
+      />
     </FixtureRouter>
   ),
 }

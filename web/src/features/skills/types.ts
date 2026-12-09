@@ -14,9 +14,17 @@ export type SkillRow = {
   loadedBy: string[]
 }
 
-export type SkillDetail = { project: string; skill: Skill; rules: Rule[] }
+// One project's skills, as the Skills page groups them.
+export type SkillSection = { project: string; name: string; rows: SkillRow[] }
+
+// A rule with the project whose config holds it.
+export type ProjectRule = Rule & { project: string; projectName: string }
+
+export type SkillDetail = { skill: Skill; rules: ProjectRule[] }
 
 export type RuleDraft = {
+  // The project key the rule is saved for.
+  project: string
   tool: string
   path: string
   command: string

@@ -3,13 +3,20 @@ import { useGetAgentsQuery, useGetSettingsQuery, useUpdateSettingsMutation } fro
 import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { errorMessage, toQueryState } from '@shared/utils/queryState'
 import { SettingsView } from './SettingsView'
-import { draftFromSettings, isDraftChanged, isDraftValid, settingsFromDraft } from './utils'
+import {
+  draftFromSettings,
+  isDraftChanged,
+  isDraftValid,
+  levelHint,
+  savedMessage,
+  settingsFromDraft,
+} from './utils'
 import type { SettingsDraft } from './types'
 
 const ALL_AGENTS = '*'
 
 export const SettingsController = () => {
-  const { queryArg } = useGlobalFilters()
+  const { queryArg, projectsInView } = useGlobalFilters()
   const selection = useMemo(() => ({ projects: queryArg.projects }), [queryArg.projects])
   const settings = useGetSettingsQuery(selection)
   const agents = useGetAgentsQuery()
@@ -19,6 +26,7 @@ export const SettingsController = () => {
 
   const saved = settings.data?.settings
   const level = settings.data?.editableLevel ?? 'none'
+  const projectName = level === 'project' ? projectsInView[0]?.name : undefined
 
   useEffect(() => {
     if (saved) setDraft(draftFromSettings(saved))
@@ -53,7 +61,9 @@ export const SettingsController = () => {
     <SettingsView
       settings={state}
       draft={draft ?? { skillTtlMinutes: '', stateTtlHours: '', defaultAgent: ALL_AGENTS }}
-      level={level}
+      readOnly={level === 'none'}
+      hint={levelHint(level, projectName, selection.projects.length)}
+      savedMessage={savedMessage(level, projectName)}
       agentOptions={agentOptions}
       canSave={canSave}
       saving={update.isLoading}

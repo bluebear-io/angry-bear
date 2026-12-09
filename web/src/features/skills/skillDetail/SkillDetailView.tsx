@@ -8,9 +8,9 @@ import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { StateMessageView } from '@components/composite/display/StateMessageView'
 import { RuleFormView } from './components/RuleFormView'
 import { RulesTableView } from './components/RulesTableView'
-import type { Rule } from '@api/apiTypes'
+import type { FilterOption } from '@components/composite/controls/inputs/FilterSelectView'
 import type { QueryState } from '@shared/utils/queryState'
-import type { RuleDraft, RuleEditorState, SkillDetail } from '../types'
+import type { ProjectRule, RuleDraft, RuleEditorState, SkillDetail } from '../types'
 
 export type SkillDetailViewProps = {
   name: string
@@ -18,17 +18,20 @@ export type SkillDetailViewProps = {
   detail: QueryState<SkillDetail | null>
   editor: RuleEditorState
   agentOptions: string[]
+  // Projects a new rule can be saved for.
+  projectOptions: FilterOption[]
+  showProject: boolean
   canSubmit: boolean
   submitting: boolean
   formError: string | undefined
-  deletion: Rule | null
+  deletion: ProjectRule | null
   deleteError: string | undefined
   onAdd: () => void
-  onEdit: (rule: Rule) => void
+  onEdit: (rule: ProjectRule) => void
   onDraftChange: (patch: Partial<RuleDraft>) => void
   onSubmit: () => void
   onEditorCancel: () => void
-  onDelete: (rule: Rule) => void
+  onDelete: (rule: ProjectRule) => void
   onDeleteConfirm: () => void
   onDeleteCancel: () => void
 }
@@ -38,6 +41,8 @@ export const SkillDetailView = ({
   detail,
   editor,
   agentOptions,
+  projectOptions,
+  showProject,
   canSubmit,
   submitting,
   formError,
@@ -78,6 +83,7 @@ export const SkillDetailView = ({
             submitLabel={editor.mode === 'add' ? 'Add rule' : 'Save rule'}
             draft={editor.draft}
             agentOptions={agentOptions}
+            projectOptions={editor.mode === 'add' ? projectOptions : undefined}
             canSubmit={canSubmit}
             submitting={submitting}
             errorMessage={formError}
@@ -93,14 +99,14 @@ export const SkillDetailView = ({
     }
   }
 
-  const renderRules = (rules: Rule[]) =>
+  const renderRules = (rules: ProjectRule[]) =>
     rules.length === 0 ? (
       <StateMessageView
         kind="empty"
         message="No rules configured. Add one to enforce this skill."
       />
     ) : (
-      <RulesTableView rules={rules} onEdit={onEdit} onDelete={onDelete} />
+      <RulesTableView rules={rules} showProject={showProject} onEdit={onEdit} onDelete={onDelete} />
     )
 
   const renderDetail = (data: SkillDetail | null) => {
@@ -119,7 +125,7 @@ export const SkillDetailView = ({
         {renderLoadedBy(data.skill.loadedBy)}
         {deletion && (
           <ConfirmBarView
-            message={`Delete the ${deletion.tool} rule for ${deletion.path} (${deletion.source})?`}
+            message={`Delete the ${deletion.tool} rule for ${deletion.path} in ${deletion.projectName} (${deletion.source})?`}
             confirmLabel="Delete rule"
             onConfirm={onDeleteConfirm}
             onCancel={onDeleteCancel}
@@ -140,7 +146,7 @@ export const SkillDetailView = ({
       <QueryStateView
         state={detail}
         loadingMessage={`Loading ${name}...`}
-        emptyMessage={`No skill named ${name} in this project.`}
+        emptyMessage={`No skill named ${name} in the selected projects.`}
         isEmpty={(data) => data === null}
       >
         {renderDetail}

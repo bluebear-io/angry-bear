@@ -30,6 +30,7 @@ export const SKILL_COLUMNS: ColumnSpec<SkillRow>[] = [
         <Link
           to="/skills/$name"
           params={{ name: row.name }}
+          search={{ project: row.project }}
           className="text-primary text-sm font-medium hover:underline"
         >
           {row.name}

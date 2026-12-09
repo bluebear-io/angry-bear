@@ -17,6 +17,7 @@ export default {
         bear={calmBear}
         hooks={{ kind: 'ready', data: hooks }}
         events={{ kind: 'ready', data: SAMPLE_EVENTS }}
+        showProject
         latestRun={{
           kind: 'ready',
           data: {
@@ -38,6 +39,7 @@ export default {
       hooks={{ kind: 'ready', data: [] }}
       events={{ kind: 'ready', data: [] }}
       latestRun={{ kind: 'ready', data: null }}
+      showProject={false}
     />
   ),
   Loading: (
@@ -46,6 +48,7 @@ export default {
       hooks={{ kind: 'loading' }}
       events={{ kind: 'loading' }}
       latestRun={{ kind: 'loading' }}
+      showProject={false}
     />
   ),
   Failed: (
@@ -54,6 +57,7 @@ export default {
       hooks={{ kind: 'error', message: 'Request failed (500)' }}
       events={{ kind: 'error', message: 'reading events: permission denied' }}
       latestRun={{ kind: 'error', message: 'listing judge runs: boom' }}
+      showProject={false}
     />
   ),
 }

@@ -10,7 +10,7 @@ import type { QueryState } from '@shared/utils/queryState'
 import type { LatestRunSummary } from './types'
 
 export const OverviewController = () => {
-  const { queryArg } = useGlobalFilters()
+  const { queryArg, projectsInView } = useGlobalFilters()
   const agents = useGetAgentsQuery()
   const events = useGetEventsQuery(queryArg)
   const runs = useGetJudgeRunsQuery(queryArg)
@@ -37,6 +37,7 @@ export const OverviewController = () => {
       hooks={hooksState}
       events={eventsState}
       latestRun={latestRunState}
+      showProject={projectsInView.length > 1}
     />
   )
 }

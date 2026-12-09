@@ -33,8 +33,14 @@ func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	s, err := New(Options{Home: home, Token: testToken, Origin: testOrigin, Dist: dist,
-		HookHealth: func() map[string]bool { return map[string]bool{"claude": true} }})
+	s, err := New(Options{
+		Home:       home,
+		Token:      testToken,
+		Origin:     testOrigin,
+		Dist:       dist,
+		Agents:     []string{"claude", "cursor", "gemini"},
+		HookHealth: func() map[string]bool { return map[string]bool{"claude": true} },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,8 +366,8 @@ func TestAgentsLiveAndIdle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Data) != 2 || got.Data[0].Agent != "claude" || got.Data[1].Agent != "cursor" {
-		t.Fatalf("agents = %+v", got.Data)
+	if len(got.Data) != 3 || got.Data[0].Agent != "claude" || got.Data[1].Agent != "cursor" || got.Data[2].Agent != "gemini" {
+		t.Fatalf("agents = %+v, want every registered agent: claude, cursor, gemini", got.Data)
 	}
 	claude, cursor := got.Data[0], got.Data[1]
 	if !claude.Installed || !claude.Live || claude.LastHookAt.IsZero() {

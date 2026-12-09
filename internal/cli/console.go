@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bluebear-io/angry-bear/internal/adapter"
 	"github.com/bluebear-io/angry-bear/internal/console"
 	"github.com/bluebear-io/angry-bear/web"
 )
@@ -84,6 +85,7 @@ func runConsole(cmd *cobra.Command, args []string) error {
 		Origin:     origin,
 		Dist:       dist,
 		DevProxy:   dev,
+		Agents:     adapter.NewRegistry().Names(),
 		HookHealth: CheckHookHealth,
 	})
 	if err != nil {

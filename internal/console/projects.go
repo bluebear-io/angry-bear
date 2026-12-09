@@ -12,8 +12,6 @@ import (
 
 const liveWindow = 15 * time.Minute
 
-var knownAgents = []string{"claude", "cursor"}
-
 type detectedProjectDTO struct {
 	Key        string               `json:"key"`
 	Name       string               `json:"name"`
@@ -122,8 +120,8 @@ func (s *Server) getAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	installed := s.opts.HookHealth()
 	now := time.Now()
-	out := make([]agentDTO, 0, len(knownAgents))
-	for _, agent := range knownAgents {
+	out := make([]agentDTO, 0, len(s.opts.Agents))
+	for _, agent := range s.opts.Agents {
 		d := agentDTO{Agent: agent, Installed: installed[agent]}
 		for _, p := range list {
 			if at := p.LastHook[agent]; at.After(d.LastHookAt) {

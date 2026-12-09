@@ -26,6 +26,8 @@ type Options struct {
 	// DevProxy, when set, forwards non-API requests to this URL (a dev server)
 	// instead of serving Dist.
 	DevProxy string
+	// Agents names every registered adapter, in display order.
+	Agents []string
 	// HookHealth reports which agents have their hooks installed.
 	HookHealth func() map[string]bool
 }
@@ -49,6 +51,9 @@ type Server struct {
 func New(opts Options) (*Server, error) {
 	if opts.Token == "" || opts.Origin == "" {
 		return nil, errors.New("console: Token and Origin are required")
+	}
+	if len(opts.Agents) == 0 {
+		return nil, errors.New("console: Agents is required")
 	}
 	if opts.HookHealth == nil {
 		return nil, errors.New("console: HookHealth is required")

@@ -434,14 +434,14 @@ func TestDecide(t *testing.T) {
 
 func TestVerdictKey(t *testing.T) {
 	files := []File{{Path: "a.go", Skills: []string{"go"}}}
-	k := VerdictKey("/r", "diff", files, []string{"skill v1"}, nil)
-	if len(k) != 32 || k != VerdictKey("/r", "diff", files, []string{"skill v1"}, nil) {
+	k := VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, nil)
+	if len(k) != 32 || k != VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, nil) {
 		t.Errorf("the same input gives the same key: %s", k)
 	}
-	if k == VerdictKey("/r", "diff", files, []string{"skill v2"}, nil) {
+	if k == VerdictKey("/r", "diff", files, []string{"skill v2"}, nil, nil) {
 		t.Error("another skill text gives another key")
 	}
-	if k == VerdictKey("/r", "diff", files, []string{"skill v1"}, []Violation{{File: "a.go"}}) {
+	if k == VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, []Violation{{File: "a.go"}}) {
 		t.Error("earlier violations give another key")
 	}
 }

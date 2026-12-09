@@ -341,13 +341,13 @@ func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, cos
 func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, jc judgeContext, s Settings, store *Store, env Env) Decision {
 	refusal := store.Refusal(session, top, ch.Branch)
 	last := store.LastVerdict(session, top)
-	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, nil)
+	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, jc.files, nil)
 	key := contentKey
 	switch {
 	case last != nil && last.ContentKey == contentKey:
 		key = last.VerdictKey
 	case refusal != nil:
-		key = VerdictKey(top, p.Diff, files, p.SkillText, refusal.Violations)
+		key = VerdictKey(top, p.Diff, files, p.SkillText, jc.files, refusal.Violations)
 	}
 	verdictFile := store.path("verdict-" + key + ".json")
 	lockFile := store.path("lock-" + key)

@@ -598,3 +598,22 @@ func TestHookDeniesContextOverTheCap(t *testing.T) {
 		t.Errorf("got %+v (started %d), want a refusal naming AGENTS.md and no job", d, len(h.started))
 	}
 }
+
+func TestHookRejudgesWhenOnlyTheContextChanged(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"CLAUDE.md": "claude rules v1", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s")
+	h.answer(t, `{"verdict":"pass","violations":[]}`)
+	err := os.WriteFile(filepath.Join(r.dir, "CLAUDE.md"), []byte("claude rules v2"), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "started checking") || len(h.started) != 2 {
+		t.Fatalf("got %+v (started %d), want a new judging, not the cached pass", d, len(h.started))
+	}
+	if got := h.job(t).Parent.Context; len(got) != 1 || got[0].Text != "claude rules v2" {
+		t.Errorf("got parent context %+v, want the changed CLAUDE.md", got)
+	}
+}

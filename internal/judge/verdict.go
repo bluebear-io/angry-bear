@@ -185,10 +185,12 @@ func WarningsText(warns []Violation) string {
 }
 
 // VerdictKey is the key of a verdict: this exact change, its files, these
-// versions of its skills and, on a follow-up, the violations it checks.
-func VerdictKey(top, diff string, files []File, skillText []string, previous []Violation) string {
+// versions of its skills and of the root judge's instruction files and, on a
+// follow-up, the violations it checks.
+func VerdictKey(top, diff string, files []File, skillText []string, instructions []ContextFile, previous []Violation) string {
 	fj, _ := json.Marshal(files)
-	parts := append([]string{"push", top, diff, string(fj)}, skillText...)
+	cj, _ := json.Marshal(instructions)
+	parts := append([]string{"push", top, diff, string(fj), string(cj)}, skillText...)
 	if len(previous) > 0 {
 		pj, _ := json.Marshal(previous)
 		parts = append(parts, string(pj))

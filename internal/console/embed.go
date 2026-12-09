@@ -28,7 +28,7 @@ func (s *Server) static() http.Handler {
 			name = "index.html"
 		}
 		if !fileExists(dist, name) {
-			if path.Ext(name) != "" {
+			if inBuildDir(dist, name) {
 				http.NotFound(w, r)
 				return
 			}
@@ -36,6 +36,18 @@ func (s *Server) static() http.Handler {
 		}
 		http.ServeFileFS(w, r, dist, name)
 	})
+}
+
+// inBuildDir reports whether name lies in a folder of the build, such as
+// assets/: a missing file there is a missing asset, not a client route. A
+// client route can end in a dot, as a project key like /Users/me/my.repo does.
+func inBuildDir(fsys fs.FS, name string) bool {
+	first, _, nested := strings.Cut(name, "/")
+	if !nested {
+		return false
+	}
+	info, err := fs.Stat(fsys, first)
+	return err == nil && info.IsDir()
 }
 
 func fileExists(fsys fs.FS, name string) bool {

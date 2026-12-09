@@ -273,6 +273,23 @@ func TestClientRouteServesIndex(t *testing.T) {
 	}
 }
 
+func TestClientRouteWithDottedKeyServesIndex(t *testing.T) {
+	dist := fstest.MapFS{
+		"index.html":    {Data: []byte("<html>console</html>")},
+		"assets/app.js": {Data: []byte("js")},
+	}
+	s, _ := newTestServer(t, dist)
+	for _, target := range []string{
+		"/projects/" + url.PathEscape("/Users/me/my.repo"),
+		"/projects/" + url.PathEscape("github.com/acme/widgets.js"),
+	} {
+		rec := do(t, s, "GET", target, "", nil)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "console") {
+			t.Fatalf("%s: got %d %q", target, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestMissingBuildIs404(t *testing.T) {
 	s, _ := newTestServer(t, fstest.MapFS{".gitkeep": {}})
 	rec := do(t, s, "GET", "/", "", nil)

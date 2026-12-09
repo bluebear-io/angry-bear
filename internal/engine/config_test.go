@@ -751,3 +751,79 @@ func TestLoadGlobalConfigFileKeepsDefaultsForMissingKeys(t *testing.T) {
 		t.Errorf("got StateTTLHours %d, want %d", got.StateTTLHours, want.StateTTLHours)
 	}
 }
+
+func TestSetSkippedKeepsOtherKeys(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".angry-bear", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"judge":{"enabled":true}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() map[string]any {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	if err := SetSkipped(home, "b/two", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "acme/widgets", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "acme/widgets", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	m := read()
+	if want := []any{"acme/widgets", "b/two"}; !reflect.DeepEqual(m["skipped_projects"], want) {
+		t.Errorf("got skipped_projects %v, want %v", m["skipped_projects"], want)
+	}
+	if j, _ := m["judge"].(map[string]any); j["enabled"] != true {
+		t.Errorf("got judge %v, want enabled true", m["judge"])
+	}
+
+	if err := SetSkipped(home, "acme/widgets", false); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "b/two", false); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	m = read()
+	if list, _ := m["skipped_projects"].([]any); len(list) != 0 {
+		t.Errorf("got skipped_projects %v, want empty", m["skipped_projects"])
+	}
+	if j, _ := m["judge"].(map[string]any); j["enabled"] != true {
+		t.Errorf("got judge %v, want enabled true", m["judge"])
+	}
+}
+
+func TestIsSkipped(t *testing.T) {
+	g := &GlobalConfig{SkippedProjects: []string{"acme/widgets"}}
+	tests := []struct {
+		name string
+		g    *GlobalConfig
+		key  string
+		want bool
+	}{
+		{"listed", g, "acme/widgets", true},
+		{"not listed", g, "acme/other", false},
+		{"nil config", nil, "acme/widgets", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsSkipped(tc.g, tc.key); got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

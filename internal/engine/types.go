@@ -31,6 +31,8 @@ type GlobalConfig struct {
 	IgnorePatterns  []string `json:"ignore_patterns"`
 	// Judge configures the commit judge. Nil means "not configured" (off).
 	Judge *JudgeConfig `json:"judge,omitempty"`
+	// SkippedProjects are the project keys angry-bear leaves alone.
+	SkippedProjects []string `json:"skipped_projects,omitempty"`
 }
 
 // JudgeConfig configures the commit judge. Every zero field takes its default

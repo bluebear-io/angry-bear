@@ -78,29 +78,18 @@ func setJudgeEnabled(on bool) (string, error) {
 		return "", fmt.Errorf("cannot determine home directory: %w", err)
 	}
 	path := filepath.Join(home, ".angry-bear", "config.json")
-	cfg := map[string]any{}
-	data, err := os.ReadFile(path)
-	if err == nil {
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return "", fmt.Errorf("parsing %s: %w", path, err)
+	err = engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+		j, _ := cfg["judge"].(map[string]any)
+		if j == nil {
+			j = map[string]any{}
 		}
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("reading %s: %w", path, err)
-	}
-	j, _ := cfg["judge"].(map[string]any)
-	if j == nil {
-		j = map[string]any{}
-	}
-	j["enabled"] = on
-	cfg["judge"] = j
-	out, err := json.MarshalIndent(cfg, "", "  ")
+		j["enabled"] = on
+		cfg["judge"] = j
+	})
 	if err != nil {
-		return "", fmt.Errorf("encoding config: %w", err)
+		return "", fmt.Errorf("updating judge setting: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-	return path, os.WriteFile(path, append(out, '\n'), 0o644)
+	return path, nil
 }
 
 // judgeAdapters are the adapters that host the judge and are present on this

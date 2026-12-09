@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 )
 
 // configFileName is the name of the skill enforcement config file.
@@ -521,4 +523,64 @@ func MigrateBluebearRules(projectRoot string) bool {
 
 	slog.Info("migrated rules from .bluebear to .angry-bear", "count", len(legacyCfg.Tools))
 	return true
+}
+
+// IsSkipped reports whether the project key is on the skip list.
+func IsSkipped(g *GlobalConfig, key string) bool {
+	if g == nil {
+		return false
+	}
+	return slices.Contains(g.SkippedProjects, key)
+}
+
+// UpdateGlobalFile applies edit to the keys of ~/.angry-bear/config.json
+// (a missing file is empty) and writes the result back, keeping every key
+// edit does not touch.
+func UpdateGlobalFile(home string, edit func(map[string]any)) error {
+	path := filepath.Join(home, configDirName, "config.json")
+	cfg := map[string]any{}
+	data, err := os.ReadFile(path)
+	if err == nil {
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return fmt.Errorf("parsing %s: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	edit(cfg)
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encoding config: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
+}
+
+// SetSkipped adds or removes key on the skip list, keeping it sorted and unique.
+func SetSkipped(home, key string, skipped bool) error {
+	return UpdateGlobalFile(home, func(cfg map[string]any) {
+		set := map[string]bool{}
+		existing, _ := cfg["skipped_projects"].([]any)
+		for _, v := range existing {
+			if s, ok := v.(string); ok {
+				set[s] = true
+			}
+		}
+		if skipped {
+			set[key] = true
+		} else {
+			delete(set, key)
+		}
+		list := make([]string, 0, len(set))
+		for s := range set {
+			list = append(list, s)
+		}
+		sort.Strings(list)
+		cfg["skipped_projects"] = list
+	})
 }

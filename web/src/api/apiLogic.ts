@@ -57,10 +57,31 @@ export const apiLogic = apiBase.enhanceEndpoints({
     'Skills',
     'Rules',
     'Settings',
+    'ProjectChecks',
+    'ProjectContext',
   ],
   endpoints: {
     getProjects: { providesTags: ['Projects'] },
     getAgents: { providesTags: ['Agents'] },
+    getProjectContext: {
+      providesTags: (_result, _error, key) => [{ type: 'ProjectContext', id: key }],
+    },
+    setProjectContext: {
+      invalidatesTags: (_result, error, { key }) =>
+        error ? [] : [{ type: 'ProjectContext', id: key }],
+    },
+    getProjectChecks: {
+      providesTags: (_result, _error, key) => [{ type: 'ProjectChecks', id: key }],
+    },
+    // A check is a pair of rules: the skill and rule lists show it too.
+    saveProjectCheck: {
+      invalidatesTags: (_result, error, { key }) =>
+        error ? [] : [{ type: 'ProjectChecks', id: key }, 'Rules', 'Skills'],
+    },
+    deleteProjectCheck: {
+      invalidatesTags: (_result, error, { key }) =>
+        error ? [] : [{ type: 'ProjectChecks', id: key }, 'Rules', 'Skills'],
+    },
     // Skipping a project hides its data from every filtered view.
     setProjectSkipped: {
       invalidatesTags: (_result, error) =>
@@ -179,6 +200,12 @@ export const {
   useGetProjectsQuery,
   useSetProjectSkippedMutation,
   useGetAgentsQuery,
+  useGetProjectTreeQuery,
+  useGetProjectContextQuery,
+  useSetProjectContextMutation,
+  useGetProjectChecksQuery,
+  useSaveProjectCheckMutation,
+  useDeleteProjectCheckMutation,
   useGetSkillsQuery,
   useGetRulesQuery,
   useAddRuleMutation,

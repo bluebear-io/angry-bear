@@ -11,10 +11,11 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as EventsRouteImport } from './routes/events'
-import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as JudgeIndexRouteImport } from './routes/judge/index'
 import { Route as JudgeRunIdRouteImport } from './routes/judge/$runId'
+import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
+import { Route as ProjectsKeyRouteImport } from './routes/projects/$key'
 import { Route as SkillsIndexRouteImport } from './routes/skills/index'
 import { Route as SkillsNameRouteImport } from './routes/skills/$name'
 
@@ -26,11 +27,6 @@ const IndexRoute = IndexRouteImport.update({
 const EventsRoute = EventsRouteImport.update({
   id: '/events',
   path: '/events',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProjectsRoute = ProjectsRouteImport.update({
-  id: '/projects',
-  path: '/projects',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -48,6 +44,16 @@ const JudgeRunIdRoute = JudgeRunIdRouteImport.update({
   path: '/judge/$runId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsKeyRoute = ProjectsKeyRouteImport.update({
+  id: '/projects/$key',
+  path: '/projects/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SkillsIndexRoute = SkillsIndexRouteImport.update({
   id: '/skills/',
   path: '/skills/',
@@ -62,32 +68,35 @@ const SkillsNameRoute = SkillsNameRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
-  '/projects': typeof ProjectsRoute
   '/settings': typeof SettingsRoute
   '/judge/$runId': typeof JudgeRunIdRoute
+  '/projects/$key': typeof ProjectsKeyRoute
   '/skills/$name': typeof SkillsNameRoute
   '/judge/': typeof JudgeIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/skills/': typeof SkillsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
-  '/projects': typeof ProjectsRoute
   '/settings': typeof SettingsRoute
   '/judge/$runId': typeof JudgeRunIdRoute
+  '/projects/$key': typeof ProjectsKeyRoute
   '/skills/$name': typeof SkillsNameRoute
   '/judge': typeof JudgeIndexRoute
+  '/projects': typeof ProjectsIndexRoute
   '/skills': typeof SkillsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/events': typeof EventsRoute
-  '/projects': typeof ProjectsRoute
   '/settings': typeof SettingsRoute
   '/judge/$runId': typeof JudgeRunIdRoute
+  '/projects/$key': typeof ProjectsKeyRoute
   '/skills/$name': typeof SkillsNameRoute
   '/judge/': typeof JudgeIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/skills/': typeof SkillsIndexRoute
 }
 export interface FileRouteTypes {
@@ -95,42 +104,46 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/events'
-    | '/projects'
     | '/settings'
     | '/judge/$runId'
+    | '/projects/$key'
     | '/skills/$name'
     | '/judge/'
+    | '/projects/'
     | '/skills/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/events'
-    | '/projects'
     | '/settings'
     | '/judge/$runId'
+    | '/projects/$key'
     | '/skills/$name'
     | '/judge'
+    | '/projects'
     | '/skills'
   id:
     | '__root__'
     | '/'
     | '/events'
-    | '/projects'
     | '/settings'
     | '/judge/$runId'
+    | '/projects/$key'
     | '/skills/$name'
     | '/judge/'
+    | '/projects/'
     | '/skills/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   EventsRoute: typeof EventsRoute
-  ProjectsRoute: typeof ProjectsRoute
   SettingsRoute: typeof SettingsRoute
   JudgeRunIdRoute: typeof JudgeRunIdRoute
+  ProjectsKeyRoute: typeof ProjectsKeyRoute
   SkillsNameRoute: typeof SkillsNameRoute
   JudgeIndexRoute: typeof JudgeIndexRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
   SkillsIndexRoute: typeof SkillsIndexRoute
 }
 
@@ -148,13 +161,6 @@ declare module '@tanstack/react-router' {
       path: '/events'
       fullPath: '/events'
       preLoaderRoute: typeof EventsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/projects': {
-      id: '/projects'
-      path: '/projects'
-      fullPath: '/projects'
-      preLoaderRoute: typeof ProjectsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -178,6 +184,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JudgeRunIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$key': {
+      id: '/projects/$key'
+      path: '/projects/$key'
+      fullPath: '/projects/$key'
+      preLoaderRoute: typeof ProjectsKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/skills/': {
       id: '/skills/'
       path: '/skills'
@@ -198,11 +218,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   EventsRoute: EventsRoute,
-  ProjectsRoute: ProjectsRoute,
   SettingsRoute: SettingsRoute,
   JudgeRunIdRoute: JudgeRunIdRoute,
+  ProjectsKeyRoute: ProjectsKeyRoute,
   SkillsNameRoute: SkillsNameRoute,
   JudgeIndexRoute: JudgeIndexRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
   SkillsIndexRoute: SkillsIndexRoute,
 }
 export const routeTree = rootRouteImport

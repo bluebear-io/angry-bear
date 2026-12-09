@@ -10,19 +10,30 @@ import type {
   AngerEvent,
   CheckerReview,
   CheckerReviewArg,
+  DeleteCheckArg,
   DeleteRuleArg,
   DetectedProject,
   FilterArg,
+  ProjectChecks,
+  ProjectContext,
+  ProjectTree,
+  ProjectTreeArg,
   ProjectsArg,
   RuleGroup,
   Run,
   RunListItem,
+  SaveCheckArg,
+  SetProjectContextArg,
   SetProjectSkippedArg,
   SettingsResponse,
   SkillGroup,
   UpdateRuleArg,
   UpdateSettingsArg,
 } from '@api/apiTypes'
+
+// The project key travels as one escaped path segment; these routes answer
+// with the shape itself, not wrapped in data.
+const projectUrl = (key: string, rest: string) => `/projects/${encodeURIComponent(key)}/${rest}`
 
 export const apiBase = createApi({
   reducerPath: 'baseApi',
@@ -39,6 +50,28 @@ export const apiBase = createApi({
       query: (body) => ({ url: '/projects/skip', method: 'PUT', body }),
       extraOptions: { rawKeys: ['agents'] },
       transformResponse: (response: ApiResponse<DetectedProject[]>) => response.data,
+    }),
+    getProjectTree: build.query<ProjectTree, ProjectTreeArg>({
+      query: ({ key, dir }) => ({ url: projectUrl(key, 'tree'), params: { dir } }),
+    }),
+    getProjectContext: build.query<ProjectContext, string>({
+      query: (key) => projectUrl(key, 'context'),
+    }),
+    setProjectContext: build.mutation<ProjectContext, SetProjectContextArg>({
+      query: ({ key, picked }) => ({
+        url: projectUrl(key, 'context'),
+        method: 'PUT',
+        body: { picked },
+      }),
+    }),
+    getProjectChecks: build.query<ProjectChecks, string>({
+      query: (key) => projectUrl(key, 'checks'),
+    }),
+    saveProjectCheck: build.mutation<ProjectChecks, SaveCheckArg>({
+      query: ({ key, ...body }) => ({ url: projectUrl(key, 'checks'), method: 'PUT', body }),
+    }),
+    deleteProjectCheck: build.mutation<ProjectChecks, DeleteCheckArg>({
+      query: ({ key, ...body }) => ({ url: projectUrl(key, 'checks'), method: 'DELETE', body }),
     }),
     getAgents: build.query<AgentHealth[], void>({
       query: () => '/agents',

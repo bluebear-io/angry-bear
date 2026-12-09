@@ -286,6 +286,19 @@ type RawAnger = {
   last_pass_at?: string
 }
 
+// One level of a project's file tree: folders first, then files.
+type RawProjectTree = { dir: string; entries: { name: string; path: string; dir: boolean }[] }
+
+// The root judge's context files. present: a regular file in the checkout now.
+type RawContextFile = { path: string; present: boolean }
+type RawProjectContext = { always: RawContextFile[]; picked: RawContextFile[] }
+
+// A check: the files a skill checks, and which rules file holds it.
+type RawCheck = { pattern: string; destination: RuleDestination }
+// global: the skill lies outside the project, at user level.
+type RawCheckSkill = { name: string; description: string; global: boolean; checks: RawCheck[] }
+type RawProjectChecks = { skills: RawCheckSkill[] }
+
 export type DetectedProject = DeepCamelCase<Omit<RawDetectedProject, 'agents'>> & {
   agents: RawDetectedProject['agents']
 }
@@ -309,6 +322,13 @@ export type CheckerReview = DeepCamelCase<RawCheckerReview>
 export type ReviewFile = DeepCamelCase<RawReviewFile>
 export type ReviewComment = DeepCamelCase<RawReviewComment>
 export type ReviewLine = DeepCamelCase<RawReviewLine>
+export type ProjectTree = DeepCamelCase<RawProjectTree>
+export type TreeEntry = ProjectTree['entries'][number]
+export type ProjectContext = DeepCamelCase<RawProjectContext>
+export type ContextFile = DeepCamelCase<RawContextFile>
+export type Check = DeepCamelCase<RawCheck>
+export type CheckSkill = DeepCamelCase<RawCheckSkill>
+export type ProjectChecks = DeepCamelCase<RawProjectChecks>
 export type CheckerReviewArg = { runId: string; index: number }
 
 // An empty list selects everything.
@@ -332,3 +352,8 @@ export type AddRuleArg = { project: string; rule: RuleFields; destination: RuleD
 export type UpdateRuleArg = AddRuleArg & { index: number }
 export type DeleteRuleArg = { project: string; index: number; destination: RuleDestination }
 export type UpdateSettingsArg = ProjectsArg & { settings: Settings }
+export type ProjectTreeArg = { key: string; dir: string }
+export type SetProjectContextArg = { key: string; picked: string[] }
+// replace names the existing check of the same skill that this one replaces.
+export type SaveCheckArg = { key: string; skill: string } & Check & { replace?: Check }
+export type DeleteCheckArg = { key: string; skill: string } & Check

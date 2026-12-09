@@ -1,10 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  Outlet,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { Provider } from 'react-redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiLogic } from '@api/apiLogic'
 import { logger } from '@shared/utils/logger'
 import { makeStore } from '@store/store'
+import { FixtureRouter } from '@test/fixtureRouter'
 import { server } from '@test/server'
 import { ProjectsController } from './ProjectsController'
 
@@ -21,9 +30,38 @@ const project = (key: string, name: string, skipped = false) => ({
 const renderPage = () =>
   render(
     <Provider store={makeStore()}>
-      <ProjectsController />
+      <FixtureRouter path="/projects">
+        <ProjectsController />
+      </FixtureRouter>
     </Provider>
   )
+
+const ProjectPage = () => <p>Project page {projectRoute.useParams().key}</p>
+
+const root = createRootRoute({ component: Outlet })
+const projectsRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/projects',
+  component: ProjectsController,
+})
+const projectRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/projects/$key',
+  component: ProjectPage,
+})
+
+const renderWithProjectPage = () => {
+  const router = createRouter({
+    routeTree: root.addChildren([projectsRoute, projectRoute]),
+    history: createMemoryHistory({ initialEntries: ['/projects'] }),
+  })
+  render(
+    <Provider store={makeStore()}>
+      <RouterProvider router={router} />
+    </Provider>
+  )
+  return router
+}
 
 const rowOf = (name: string) => screen.getByRole('row', { name: new RegExp(name) })
 
@@ -45,6 +83,36 @@ describe('ProjectsController', () => {
     expect(within(row).getByRole('switch')).toBeChecked()
     expect(within(rowOf('tools')).getByRole('switch')).not.toBeChecked()
     expect(within(rowOf('tools')).getByText('skipped')).toBeInTheDocument()
+  })
+
+  it('opens a project page from its name, with the key in one path segment', async () => {
+    const key = 'github.com/acme/widgets'
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json({ data: [project(key, 'acme/widgets')] }))
+    )
+    const router = renderWithProjectPage()
+
+    fireEvent.click(await screen.findByRole('link', { name: 'acme/widgets' }))
+
+    expect(await screen.findByText(`Project page ${key}`)).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(`/projects/${encodeURIComponent(key)}`)
+  })
+
+  it('skips a project from its switch without opening its page', async () => {
+    let body: unknown
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json({ data: [project('k1', 'acme')] })),
+      http.put('/api/projects/skip', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ data: [project('k1', 'acme', true)] })
+      })
+    )
+    const router = renderWithProjectPage()
+
+    fireEvent.click(within(await screen.findByRole('row', { name: /acme/ })).getByRole('switch'))
+
+    await waitFor(() => expect(body).toEqual({ key: 'k1', skipped: true }))
+    expect(router.state.location.pathname).toBe('/projects')
   })
 
   it('shows the row as skipped before the server answers', async () => {
@@ -101,7 +169,9 @@ describe('ProjectsController', () => {
     )
     render(
       <Provider store={store}>
-        <ProjectsController />
+        <FixtureRouter path="/projects">
+          <ProjectsController />
+        </FixtureRouter>
       </Provider>
     )
 

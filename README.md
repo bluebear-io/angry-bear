@@ -238,7 +238,7 @@ angry-bear detects every repository where its hooks have run (Claude Code, Curso
 | Skills | `/skills`, `/skills/<name>` | Skills grouped by project, with the agents that loaded them; a skill's page edits its rules. Adding a rule asks which repository it belongs to |
 | Events | `/events` | The hook event log, newest first |
 | Judge | `/judge`, `/judge/<run>` | Every push the commit judge checked, and one run's live page |
-| Projects | `/projects` | The detected repositories and their skip switch |
+| Projects | `/projects`, `/projects/<key>` | The detected repositories and their skip switch; a project's page edits which files each skill checks and the root judge's context files |
 | Settings | `/settings` | Enforcement and commit judge settings, per project or machine-wide |
 
 **Header**
@@ -248,6 +248,8 @@ angry-bear detects every repository where its hooks have run (Claude Code, Curso
 - **Bear and anger bar:** the bear gets angrier with violations in the last 24 hours for the selected projects and agents (the time range does not apply). Each hook BLOCK counts 1, and so does each violation that refuses a judge push. Warnings, passes, errored runs and overridden pushes count 0. The levels are calm (0), grumpy (1 to 4), angry (5 to 9) and furious (10 or more).
 
 **Projects.** Each row shows the repository, its last hook, its agents and its skill count. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge, nothing recorded, and its old events and runs leave every view. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
+
+**Project page.** Click a repository's name to open its page. **Skills in this project** lists each skill the project loads, with the files it checks and where each check is saved: in the repo (`.angry-bear/`, shared via git) or on this machine. A skill from your user-level folders is marked **global**. **Check files with a skill** opens a file picker over the repository's files (tracked, plus untracked files that git does not ignore): pick a file, or a folder to check every file in it. Choose the skill and where to save the check. **Custom pattern** takes any path pattern instead, such as `cmd/**/*_test.go`. Editing a check uses the same form, and removing one asks first. A check is the same as `angry-bear add <skill> --tool Edit,Write --path <pattern>`, and removing it the same as the matching `angry-bear rm`. A repository without a git remote has no machine-level rules, so saving a check on this machine fails with that reason and the choice is turned off. **Root judge context** shows `AGENTS.md` and `CLAUDE.md`, which the root judge always reads (or "not found"), and the files you picked for it. **Pick files** chooses more files with the same picker; a picked file that is gone from the checkout shows as "missing".
 
 **Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only. The Judge section holds every commit judge setting: on or off, the checker and parent models (Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable 5.2) and effort levels, and the budget and limits.
 

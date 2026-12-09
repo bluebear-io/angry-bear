@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { Badge } from '@components/base/Badge'
 import { Switch } from '@components/base/Switch'
 import { Text } from '@components/base/Text'
@@ -17,7 +18,15 @@ export const makeProjectColumns = (
     flex: true,
     render: (row) => (
       <div className="flex items-center gap-2">
-        <TruncationTooltipCell content={row.name} />
+        <TruncationTooltipCell content={row.name} asChild>
+          <Link
+            to="/projects/$key"
+            params={{ key: row.key }}
+            className="text-primary text-sm font-medium hover:underline"
+          >
+            {row.name}
+          </Link>
+        </TruncationTooltipCell>
         {row.skipped && <Badge variant="outline">skipped</Badge>}
       </div>
     ),

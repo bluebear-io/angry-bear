@@ -653,11 +653,7 @@ func (s *Server) runsDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("loading global config: %w", err)
 	}
-	js, err := judge.Resolve(cfg.Judge, s.opts.Home, "", nil)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(js.StateDir, "runs"), nil
+	return filepath.Join(judge.StateDir(cfg.Judge, s.opts.Home), "runs"), nil
 }
 
 // runList is the recorded runs that match f with their summary, newest

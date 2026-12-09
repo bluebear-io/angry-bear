@@ -97,7 +97,7 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) (Se
 		MaxDiffBytes:    orInt(c.MaxDiffBytes, DefaultMaxDiffBytes),
 		Timeout:         time.Duration(orInt(c.TimeoutMinutes, DefaultTimeoutMinutes)) * time.Minute,
 		SeverityPolicy:  orString(c.SeverityPolicy, DefaultSeverityPolicy),
-		StateDir:        orString(c.StateDir, filepath.Join(home, ".angry-bear", "judge")),
+		StateDir:        StateDir(cfg, home),
 		SkillMap:        c.SkillMap,
 		IgnoreSkills:    c.IgnoreSkills,
 		PlanPaths:       c.PlanPaths,
@@ -119,6 +119,15 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) (Se
 		s.SkillDirs = append(s.SkillDirs, d)
 	}
 	return s, nil
+}
+
+// StateDir is where the judge keeps its state. It does not validate cfg, so
+// recorded runs stay readable while the model or effort settings are invalid.
+func StateDir(cfg *engine.JudgeConfig, home string) string {
+	if cfg != nil && cfg.StateDir != "" {
+		return cfg.StateDir
+	}
+	return filepath.Join(home, ".angry-bear", "judge")
 }
 
 // LogFile is the judge's log of sessions and runs (JSON lines).

@@ -1120,6 +1120,24 @@ func TestSettingsOfferTheJudgesModelsAndEfforts(t *testing.T) {
 	}
 }
 
+func TestRunsReadUnderAnInvalidJudgeConfig(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+		cfg["judge"] = map[string]any{"checker_model": "sonnet", "parent_effort": "extreme"}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRunOf(t, s, "old", t.TempDir())
+
+	if rec := do(t, s, "GET", "/api/judge/runs", "", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"old"`) {
+		t.Errorf("run list got %d (%s), want 200 listing the run", rec.Code, rec.Body)
+	}
+	if rec := do(t, s, "GET", "/api/judge/runs/old", "", nil); rec.Code != http.StatusOK {
+		t.Errorf("run detail got %d (%s), want 200", rec.Code, rec.Body)
+	}
+}
+
 func TestMachineConfigReadFromConsoleHome(t *testing.T) {
 	s, home := newTestServer(t, nil)
 	_, key := recordRepo(t, home)

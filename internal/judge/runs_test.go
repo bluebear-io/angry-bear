@@ -231,7 +231,7 @@ func TestRunJobTellsApartCheckersSharingAnAspectName(t *testing.T) {
 	j.Checkers[1].Aspect.Name = "go: errors"
 	j.Checkers[1].Files = []File{{Path: "b.go"}}
 	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
-		if strings.Contains(req.Prompt, "b.go") && req.Model == "sonnet" {
+		if strings.Contains(req.Prompt, "b.go") && req.Model == "claude-sonnet-5-5" {
 			req.OnEvent(SessionEvent{Kind: EventToolUse, Tool: "Read", Path: "b.go"})
 		}
 		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
@@ -300,13 +300,13 @@ func TestRunJobVerdictCarriesTheTotalCost(t *testing.T) {
 		want   float64
 	}{
 		{"checkers and parent", func(req SessionRequest) SessionResult {
-			if req.Model == "opus" {
+			if req.Model == "claude-opus-5-5" {
 				return SessionResult{Text: passJSON, CostUSD: cost(0.5)}
 			}
 			return SessionResult{Text: passJSON, CostUSD: cost(0.25)}
 		}, 1.0},
 		{"parent unreadable", func(req SessionRequest) SessionResult {
-			if req.Model == "opus" {
+			if req.Model == "claude-opus-5-5" {
 				return SessionResult{Text: "no", CostUSD: cost(0.5)}
 			}
 			return SessionResult{Text: passJSON, CostUSD: cost(0.25)}

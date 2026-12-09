@@ -355,28 +355,35 @@ func TestEstimateAndBudget(t *testing.T) {
 
 func TestAverageCosts(t *testing.T) {
 	dir := t.TempDir()
-	if got := AverageCosts(filepath.Join(dir, "none"), "sonnet", "medium", "opus", "medium"); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
-		t.Errorf("no log: defaults, got %+v", got)
+	got, err := AverageCosts(filepath.Join(dir, "none"), "claude-opus-5-5", "medium", "claude-sonnet-5-5", "medium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Checker <= got.Parent {
+		t.Errorf("no log: each model's own built-in cost, Opus above Sonnet, got %+v", got)
 	}
 	log := filepath.Join(dir, "judge.log")
-	body := `{"model":"sonnet","effort":"medium","judge":"a","cost":0.1}
-{"model":"sonnet","effort":"medium","judge":"b","cost":0.3}
-{"model":"haiku","effort":"medium","judge":"c","cost":9}
-{"model":"sonnet","effort":"max","judge":"d","cost":9}
-{"model":"opus","effort":"medium","judge":"parent","cost":1}
-{"model":"sonnet","effort":"medium","judge":"parent","cost":9}
+	body := `{"model":"claude-sonnet-5-5","effort":"medium","judge":"a","cost":0.1}
+{"model":"claude-sonnet-5-5","effort":"medium","judge":"b","cost":0.3}
+{"model":"claude-haiku-5-5","effort":"medium","judge":"c","cost":9}
+{"model":"claude-sonnet-5-5","effort":"max","judge":"d","cost":9}
+{"model":"claude-opus-5-5","effort":"medium","judge":"parent","cost":1}
+{"model":"claude-sonnet-5-5","effort":"medium","judge":"parent","cost":9}
 not json
 {"planned":3}
 `
 	if err := os.WriteFile(log, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := AverageCosts(log, "sonnet", "medium", "opus", "medium")
+	got, err = AverageCosts(log, "claude-sonnet-5-5", "medium", "claude-opus-5-5", "medium")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Checker < 0.199 || got.Checker > 0.201 || got.Parent != 1 {
 		t.Errorf("averages = %+v, want only the chosen model and effort's sessions", got)
 	}
-	if got := AverageCosts(log, "claude-opus-5-5", "medium", "claude-opus-5-5", "medium"); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
-		t.Errorf("no session of the chosen models: defaults, got %+v", got)
+	if _, err := AverageCosts(log, "sonnet", "medium", "claude-opus-5-5", "medium"); err == nil {
+		t.Error("a model outside the judge's list is rejected")
 	}
 }
 

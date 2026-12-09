@@ -90,7 +90,7 @@ func TestPrompts(t *testing.T) {
 func newJob(t *testing.T, checkers int) (*Job, *Store) {
 	t.Helper()
 	st := NewStore(t.TempDir())
-	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "sonnet", ParentModel: "opus", CheckerEffort: "low", ParentEffort: "high",
+	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "claude-sonnet-5-5", ParentModel: "claude-opus-5-5", CheckerEffort: "low", ParentEffort: "high",
 		VerdictFile: filepath.Join(st.Dir, "verdict.json"), LockFile: filepath.Join(st.Dir, "lock"),
 		CheckerUSD: 0.2, ParentUSD: 0.4, Parent: ParentInput{Policy: DefaultSeverityPolicy}}
 	for i := 0; i < checkers; i++ {
@@ -121,7 +121,7 @@ func readVerdict(t *testing.T, path string) Verdict {
 func TestRunJobCheckersThenParent(t *testing.T) {
 	j, st := newJob(t, 2)
 	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
-		if req.Model == "opus" {
+		if req.Model == "claude-opus-5-5" {
 			if !strings.Contains(req.Prompt, "bare error") {
 				return SessionResult{Text: "the parent never saw the findings"}
 			}
@@ -134,12 +134,12 @@ func TestRunJobCheckersThenParent(t *testing.T) {
 	if v.Verdict != "fail" || len(v.Violations) != 1 {
 		t.Errorf("the parent's verdict is written: %+v", v)
 	}
-	if len(r.calls) != 3 || r.calls[2].Model != "opus" {
+	if len(r.calls) != 3 || r.calls[2].Model != "claude-opus-5-5" {
 		t.Errorf("two checkers, then the parent: %d calls", len(r.calls))
 	}
 	for i, c := range r.calls {
 		want := "low"
-		if c.Model == "opus" {
+		if c.Model == "claude-opus-5-5" {
 			want = "high"
 		}
 		if c.Effort != want {
@@ -149,7 +149,11 @@ func TestRunJobCheckersThenParent(t *testing.T) {
 	if _, err := os.Stat(j.LockFile); !os.IsNotExist(err) {
 		t.Error("the lock is released")
 	}
-	if c := AverageCosts(st.path("judge.log"), "sonnet", "low", "opus", "high"); c.Checker < 0.199 || c.Parent < 0.399 {
+	c, err := AverageCosts(st.path("judge.log"), "claude-sonnet-5-5", "low", "claude-opus-5-5", "high")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Checker < 0.199 || c.Parent < 0.399 {
 		t.Errorf("each session's cost is logged: %+v", c)
 	}
 }
@@ -168,7 +172,7 @@ func TestRunJobUnreadableChecker(t *testing.T) {
 		t.Errorf("an unreadable checker makes an error verdict naming it: %+v", v)
 	}
 	for _, c := range r.calls {
-		if c.Model == "opus" {
+		if c.Model == "claude-opus-5-5" {
 			t.Error("the parent is not run")
 		}
 	}
@@ -177,7 +181,7 @@ func TestRunJobUnreadableChecker(t *testing.T) {
 func TestRunJobParentUnreadable(t *testing.T) {
 	j, st := newJob(t, 1)
 	RunJob(context.Background(), j, &fakeRunner{answer: func(req SessionRequest) SessionResult {
-		if req.Model == "opus" {
+		if req.Model == "claude-opus-5-5" {
 			return SessionResult{Text: "no"}
 		}
 		return SessionResult{Text: passJSON}
@@ -202,6 +206,25 @@ func TestRunJobConcurrency(t *testing.T) {
 	}
 	if v := readVerdict(t, j.VerdictFile); v.Verdict != "pass" {
 		t.Errorf("verdict = %+v", v)
+	}
+}
+
+func TestRunJobFirstRunOnAModelIsNotWaste(t *testing.T) {
+	j, st := newJob(t, 3)
+	j.Checker, j.ParentModel, j.CheckerEffort, j.ParentEffort = "claude-opus-5-5", "claude-opus-5-5", "medium", "medium"
+	costs, err := AverageCosts(st.path("judge.log"), j.Checker, j.CheckerEffort, j.ParentModel, j.ParentEffort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.CheckerUSD, j.ParentUSD, j.EstUSD = costs.Checker, costs.Parent, EstimateUSD(j.Checkers, costs)
+	spent := []float64{0.43, 0.43, 0.47}
+	var n int32
+	r := &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: passJSON, CostUSD: cost(spent[atomic.AddInt32(&n, 1)%3])}
+	}}
+	RunJob(context.Background(), j, r, st)
+	if v := readVerdict(t, j.VerdictFile); v.Verdict != "pass" {
+		t.Errorf("checkers costing what an Opus 5.5 checker costs, with none logged yet, are not waste: %+v", v)
 	}
 }
 

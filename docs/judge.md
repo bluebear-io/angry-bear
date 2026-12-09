@@ -94,8 +94,11 @@ whose files change more lines is then one checker per aspect.
 The estimate is the logged average cost per checker (a merged checker at 1.5×)
 plus a parent, averaged over the sessions that ran at the configured model and
 effort (`checker_model` / `checker_effort`, `parent_model` / `parent_effort`);
-with none logged yet, $0.17 per checker and $0.37 for the parent. There is no cost cap by default: a big push's cost is paid and
-logged. A push over `max_checkers` (12, which one reviewer per skill rarely
+the first runs on a model use its built-in session cost until real costs are
+logged ($0.45 for Opus 5.5 and Fable 5.2, $0.17 for Sonnet 5.5 and Haiku 5.5).
+`judge plan` and the hook's start message show the same estimate, and the waste
+guard measures against it. There is no cost cap by default: a big push's cost
+is paid and logged. A push over `max_checkers` (12, which one reviewer per skill rarely
 reaches), or over `max_usd` when one is set, is refused, listing the files by
 skill and how to split the work. The run itself stops when the
 checkers spend more than twice their estimate or one checker costs more than

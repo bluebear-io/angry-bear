@@ -29,10 +29,6 @@ const (
 	DefaultConcurrency     = 6
 	DefaultMaxDiffBytes    = 1_500_000
 	DefaultTimeoutMinutes  = 15
-	// DefaultCheckerUSD and DefaultParentUSD are what a session is assumed to
-	// cost before the log has any.
-	DefaultCheckerUSD = 0.17
-	DefaultParentUSD  = 0.37
 	// WasteFactor: the checkers stop when they spend this many times their
 	// estimate. OneCheckerWasteFactor: or when one costs this many times the
 	// average checker.

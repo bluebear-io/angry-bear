@@ -187,14 +187,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		}
 	}
 	checkerUSD := j.CheckerUSD
-	if checkerUSD <= 0 {
-		checkerUSD = DefaultCheckerUSD
-	}
-	parentUSD := j.ParentUSD
-	if parentUSD <= 0 {
-		parentUSD = DefaultParentUSD
-	}
-	estimate := j.EstUSD - parentUSD
+	estimate := j.EstUSD - j.ParentUSD
 	if estimate < checkerUSD {
 		estimate = checkerUSD
 	}

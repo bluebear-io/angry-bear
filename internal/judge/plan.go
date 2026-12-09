@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/bluebear-io/angry-bear/internal/engine"
 )
 
 // File is a changed file and the skills it falls under.
@@ -152,13 +154,22 @@ type logRow struct {
 }
 
 // AverageCosts is the logged average cost of a checker and of a parent (the
-// last 500 of each) run at the given model and effort, or the defaults when
-// the log has none. Sessions logged before efforts were never match.
-func AverageCosts(logFile, checkerModel, checkerEffort, parentModel, parentEffort string) Costs {
-	costs := Costs{Checker: DefaultCheckerUSD, Parent: DefaultParentUSD}
+// last 500 of each) run at the given model and effort, or the model's
+// built-in session cost when the log has none. Sessions logged before efforts
+// were never match.
+func AverageCosts(logFile, checkerModel, checkerEffort, parentModel, parentEffort string) (Costs, error) {
+	checkerDefault, ok := engine.FindJudgeModel(checkerModel)
+	if !ok {
+		return Costs{}, fmt.Errorf("checker model %q is not a judge model", checkerModel)
+	}
+	parentDefault, ok := engine.FindJudgeModel(parentModel)
+	if !ok {
+		return Costs{}, fmt.Errorf("parent model %q is not a judge model", parentModel)
+	}
+	costs := Costs{Checker: checkerDefault.SessionUSD, Parent: parentDefault.SessionUSD}
 	f, err := os.Open(logFile)
 	if err != nil {
-		return costs
+		return costs, nil
 	}
 	defer f.Close()
 	var checker, parent []float64
@@ -182,7 +193,7 @@ func AverageCosts(logFile, checkerModel, checkerEffort, parentModel, parentEffor
 	if avg, ok := lastAverage(parent, 500); ok {
 		costs.Parent = avg
 	}
-	return costs
+	return costs, nil
 }
 
 func lastAverage(xs []float64, n int) (float64, bool) {

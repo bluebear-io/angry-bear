@@ -176,7 +176,11 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 			files = rest
 		}
 	}
-	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort))
+	costs, err := AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
+	if err != nil {
+		return denyf("Commit judge: %v; fix the judge settings.", err)
+	}
+	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, costs)
 	if err != nil {
 		return denyf("Commit judge: %v; run the same command again.", err)
 	}
@@ -587,7 +591,11 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 	}
 	out, _ := git(top, "diff", "--name-only", base, head)
 	files := PushFiles(top, m, base, head, lines(out))
-	p, err := PlanPush(top, base, head, files, m, s, AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort))
+	costs, err := AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
+	if err != nil {
+		return nil, fmt.Errorf("estimating the run: %w", err)
+	}
+	p, err := PlanPush(top, base, head, files, m, s, costs)
 	if err != nil {
 		return nil, err
 	}

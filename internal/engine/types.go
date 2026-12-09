@@ -96,14 +96,26 @@ type JudgeConfig struct {
 type JudgeModel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// SessionUSD is what one judge session on the model is assumed to cost
+	// until the log holds sessions of it.
+	SessionUSD float64 `json:"session_usd"`
 }
 
 // JudgeModels are the only models the judge runs; the console offers them.
 var JudgeModels = []JudgeModel{
-	{ID: "claude-opus-5-5", Name: "Opus 5.5"},
-	{ID: "claude-sonnet-5-5", Name: "Sonnet 5.5"},
-	{ID: "claude-haiku-5-5", Name: "Haiku 5.5"},
-	{ID: "claude-fable-5-2", Name: "Fable 5.2"},
+	{ID: "claude-opus-5-5", Name: "Opus 5.5", SessionUSD: 0.45},
+	{ID: "claude-sonnet-5-5", Name: "Sonnet 5.5", SessionUSD: 0.17},
+	{ID: "claude-haiku-5-5", Name: "Haiku 5.5", SessionUSD: 0.17},
+	{ID: "claude-fable-5-2", Name: "Fable 5.2", SessionUSD: 0.45},
+}
+
+// FindJudgeModel is the judge model with the given claude CLI ID.
+func FindJudgeModel(id string) (JudgeModel, bool) {
+	i := slices.IndexFunc(JudgeModels, func(m JudgeModel) bool { return m.ID == id })
+	if i < 0 {
+		return JudgeModel{}, false
+	}
+	return JudgeModels[i], true
 }
 
 // JudgeEfforts are the effort levels the claude CLI's --effort accepts.

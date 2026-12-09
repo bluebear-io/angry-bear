@@ -9,12 +9,12 @@ import (
 const DefaultSeverityPolicy = `Each violation has a "severity". "block" is only for:
 (a) a correctness bug or a behaviour change the task did not ask for;
 (b) a data-safety or security risk;
-(c) a clear violation of a written rule in a loaded skill or of a principle in the repository's CLAUDE.md, where the code or plan breaks it, not just its wording;
+(c) a clear violation of a written rule in a loaded skill or of a principle in the repository's instruction files (AGENTS.md, CLAUDE.md and the files picked for the judge), where the code or plan breaks it, not just its wording;
 (d) a plan or spec that cannot be executed as written: a missing proof, a step that cannot run, a test that cannot fail first.
 Every "block" must carry "evidence": the line, plus the concrete failing case or the exact rule text it breaks. A "block" without evidence counts as "warn".
 Everything else is "warn" and never blocks: wording, prose style, formatting, naming taste the lint does not enforce, extra nice-to-haves, or "could be cleaner".
 When unsure whether something is a real problem, warn.
-Never ask for anything the task, the skills and CLAUDE.md do not already require.`
+Never ask for anything the task, the skills and the repository's instruction files do not already require.`
 
 // LineNumbers tells a session how to read the numbered diffs.
 const LineNumbers = `Each line of a diff starts with its line number in the new file ("  12 | +code"; a removed line has none). Report that number as "line": never count lines of the diff itself.`
@@ -76,19 +76,19 @@ type Ported struct {
 
 // ParentInput is what the parent judge's prompt is made of.
 type ParentInput struct {
-	Policy      string      `json:"policy"`
-	Top         string      `json:"top"`
-	Principles  []Principle `json:"principles"`
-	ClaudeMd    string      `json:"claude_md"`
-	Files       []File      `json:"files"`
-	DiffFile    string      `json:"diff_file"`
-	Ported      *Ported     `json:"ported,omitempty"`
-	RequirePlan bool        `json:"require_plan,omitempty"`
-	PlanDirs    []string    `json:"plan_dirs,omitempty"`
+	Policy      string        `json:"policy"`
+	Top         string        `json:"top"`
+	Principles  []Principle   `json:"principles"`
+	Context     []ContextFile `json:"context"`
+	Files       []File        `json:"files"`
+	DiffFile    string        `json:"diff_file"`
+	Ported      *Ported       `json:"ported,omitempty"`
+	RequirePlan bool          `json:"require_plan,omitempty"`
+	PlanDirs    []string      `json:"plan_dirs,omitempty"`
 }
 
 // ParentPrompt is the parent judge's prompt: every checker's findings, the
-// skills' principles and the repository's CLAUDE.md; it settles the findings
+// skills' principles and the repository's instruction files; it settles the findings
 // and writes the final verdict.
 func ParentPrompt(in ParentInput, findings []Violation, followUp *FollowUp) string {
 	fileLines := make([]string, len(in.Files))
@@ -131,18 +131,22 @@ func ParentPrompt(in ParentInput, findings []Violation, followUp *FollowUp) stri
 	if in.RequirePlan {
 		planStep = fmt.Sprintf("\n6. A push of code is one task of a plan (in %s). Find the plan and the task this push carries out. A push of code that no plan task covers, or that holds work no task names, is a \"block\" (skill \"plan\", rule \"One push per task\"). A push of only a spec or plan is exempt.", strings.Join(in.PlanDirs, ", "))
 	}
-	claudeMd := in.ClaudeMd
-	if claudeMd == "" {
-		claudeMd = "(none)"
+	instructions := "(none)"
+	if len(in.Context) > 0 {
+		cs := make([]string, len(in.Context))
+		for i, f := range in.Context {
+			cs[i] = "### " + f.Path + "\n" + f.Text
+		}
+		instructions = strings.Join(cs, "\n\n")
 	}
 	return fmt.Sprintf(`FIRST: when a change follows an instruction of the user that contradicts a rule, and no rule settles it, you never decide it — it becomes a question for the user. You cannot see the conversation, so a plan, spec or commit message records the user's instructions ("the user: ..."). Report such a change with severity "ask", name the rule it contradicts, and put in "question" the one plain question the user must answer. When the plan records the user's answer, it is settled: report nothing.
 
-You are the parent judge of the commit judge. Checkers, each holding one aspect of the detailed rules, have judged this push; their findings are below. You hold the high level: the principles of every skill that applies, and the repository's CLAUDE.md. You do not re-check the detailed rules.
+You are the parent judge of the commit judge. Checkers, each holding one aspect of the detailed rules, have judged this push; their findings are below. You hold the high level: the principles of every skill that applies, and the repository's instruction files. You do not re-check the detailed rules.
 
 1. Read the change in %s (read the files in %s where you need more). %s
-2. Judge the change as a whole against the principles and CLAUDE.md below; add a finding where it breaks one (name the skill, or "CLAUDE.md", and quote the principle).
+2. Judge the change as a whole against the principles and the instruction files below; add a finding where it breaks one (name the skill, or the instruction file's path, and quote the principle).
 3. Remove duplicates: two findings that name one problem become one.
-4. Weigh each finding by the severity rules below: a "block" that is one of (a)–(d) and carries its evidence stays "block". A checker's "block" with no evidence, or one that is really a style point, becomes "warn". A finding that asks for something no task, skill or CLAUDE.md requires is dropped.
+4. Weigh each finding by the severity rules below: a "block" that is one of (a)–(d) and carries its evidence stays "block". A checker's "block" with no evidence, or one that is really a style point, becomes "warn". A finding that asks for something no task, skill or instruction file requires is dropped.
 5. Where two findings ask opposite things, settle them by the principles and keep the one that follows them. Report "ask" only for a real conflict between an instruction of the user and a written rule, and only when no rule settles it.%s%s%s
 
 Changed files and the skills that apply to them:
@@ -154,15 +158,15 @@ The checkers' findings:
 The principles of the skills that apply:
 %s
 
-The repository's CLAUDE.md:
+The repository's instruction files, each under its path:
 %s
 
 %s
 A severity may also be "ask" (the first paragraph and step 5).
 
 Answer with ONLY one JSON object and nothing else, the final report:
-{"verdict":"pass"|"fail","violations":[{"file":"<repo path>","line":<number or 0>,"skill":"<skill or CLAUDE.md>","rule":"<the rule, quoted>","why":"<what the change does against it>","evidence":"<for a block: the failing case or the exact rule text broken>","severity":"block"|"warn"|"ask","question":"<only for ask: the question for the user>"}]}
+{"verdict":"pass"|"fail","violations":[{"file":"<repo path>","line":<number or 0>,"skill":"<skill or instruction file path>","rule":"<the rule, quoted>","why":"<what the change does against it>","evidence":"<for a block: the failing case or the exact rule text broken>","severity":"block"|"warn"|"ask","question":"<only for ask: the question for the user>"}]}
 "verdict" is "fail" exactly when a "block" or "ask" violation exists.`,
 		in.DiffFile, in.Top, LineNumbers, planStep, previous, portNote,
-		strings.Join(fileLines, "\n"), findingLines, principles, claudeMd, in.Policy)
+		strings.Join(fileLines, "\n"), findingLines, principles, instructions, in.Policy)
 }

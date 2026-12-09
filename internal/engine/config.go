@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // configFileName is the name of the skill enforcement config file.
@@ -637,4 +639,57 @@ func SetSkipped(home, key string, skipped bool) error {
 		sort.Strings(list)
 		cfg["skipped_projects"] = list
 	})
+}
+
+// ContextPicks are the files picked for the root judge of the project key.
+func ContextPicks(g *GlobalConfig, key string) []string {
+	if g == nil {
+		return nil
+	}
+	return g.JudgeContext[key]
+}
+
+// SetContextPicks replaces the root judge's picked files of the project key;
+// no paths removes the key. Every path must stay inside the repository.
+func SetContextPicks(home, key string, paths []string) error {
+	for _, p := range paths {
+		err := ValidateContextPath(p)
+		if err != nil {
+			return err
+		}
+	}
+	return UpdateGlobalFile(home, func(cfg map[string]any) {
+		picks, _ := cfg["judge_context"].(map[string]any)
+		if picks == nil {
+			picks = map[string]any{}
+		}
+		if len(paths) == 0 {
+			delete(picks, key)
+		} else {
+			picks[key] = slices.Clone(paths)
+		}
+		if len(picks) == 0 {
+			delete(cfg, "judge_context")
+			return
+		}
+		cfg["judge_context"] = picks
+	})
+}
+
+// ValidateContextPath rejects a picked path that is not a clean,
+// slash-separated path inside the repository root.
+func ValidateContextPath(p string) error {
+	if p == "" || p == "." {
+		return fmt.Errorf("context file %q: name a file in the repository", p)
+	}
+	if filepath.IsAbs(p) || path.IsAbs(p) || strings.Contains(p, `\`) {
+		return fmt.Errorf("context file %q: must be relative to the repository root", p)
+	}
+	if path.Clean(p) != p {
+		return fmt.Errorf("context file %q: must be a clean path (%q)", p, path.Clean(p))
+	}
+	if p == ".." || strings.HasPrefix(p, "../") {
+		return fmt.Errorf("context file %q: must stay inside the repository", p)
+	}
+	return nil
 }

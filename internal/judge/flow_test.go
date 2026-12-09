@@ -65,9 +65,9 @@ func TestPrompts(t *testing.T) {
 	if !strings.Contains(fu, "Judge only the lines the delta adds") || !strings.Contains(fu, NoNewHunting) {
 		t.Error("a follow-up checker judges only the delta, with no new hunting")
 	}
-	in := ParentInput{Policy: "POLICY", Top: "/r", Principles: []Principle{{Skill: "go", Text: "Keep it simple."}}, ClaudeMd: "CLAUDE RULES", Files: []File{{Path: "a.go", Skills: []string{"go"}}}, DiffFile: "/s/all.patch", Ported: &Ported{Files: []string{"b.go"}, Source: "src a..b"}}
+	in := ParentInput{Policy: "POLICY", Top: "/r", Principles: []Principle{{Skill: "go", Text: "Keep it simple."}}, Context: []ContextFile{{Path: "CLAUDE.md", Text: "CLAUDE RULES"}, {Path: "docs/style.md", Text: "STYLE RULES"}}, Files: []File{{Path: "a.go", Skills: []string{"go"}}}, DiffFile: "/s/all.patch", Ported: &Ported{Files: []string{"b.go"}, Source: "src a..b"}}
 	pp := ParentPrompt(in, []Violation{{File: "a.go", Skill: "go", Rule: "wrap", Why: "bare", Aspect: "go: Wrap"}}, &FollowUp{Violations: []Violation{{File: "old.go", Why: "was bad"}}, DeltaFile: "/s/delta.patch"})
-	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "CLAUDE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`, LineNumbers} {
+	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "### CLAUDE.md\nCLAUDE RULES", "### docs/style.md\nSTYLE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`, LineNumbers} {
 		if !strings.Contains(pp, want) {
 			t.Errorf("parent prompt lacks %q", want)
 		}

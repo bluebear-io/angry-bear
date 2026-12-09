@@ -63,6 +63,11 @@ export const JudgeFlowView = ({ run, elapsedSeconds, onOpenChecker }: JudgeFlowV
           <Text variant="bodySmall" color="muted">
             {details.join(' · ')}
           </Text>
+          {meta.contextMissing && meta.contextMissing.length > 0 && (
+            <Text variant="bodySmall" color="muted">
+              Context files missing: {meta.contextMissing.join(', ')}
+            </Text>
+          )}
         </div>
         <div className="flex items-center gap-2.5">
           {renderStat(

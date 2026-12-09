@@ -83,6 +83,7 @@ func loadJudge(top string) (judge.Settings, []engine.MatchedRule, error) {
 		return judge.Settings{}, nil, err
 	}
 	s.Project = key
+	s.ContextPicks = engine.ContextPicks(global, key)
 	return s, rules, nil
 }
 

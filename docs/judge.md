@@ -44,7 +44,7 @@ angry-bear judge run <job>      (detached)
   ├─ checkers (checker model and effort), at most `concurrency` at once
   │    └─ waste guard: stop when spend > 2× estimate or one checker > 5× average
   ├─ parent judge (parent model and effort) with every finding, the skills' principles
-  │   and the repository's CLAUDE.md
+  │   and the repository's instruction files (see below)
   └─ write the verdict file, release the lock
 
 PostToolUse: angry-bear judge hook claude
@@ -112,13 +112,24 @@ in the **new** file (`  12 | +code`; a removed line has none). The prompts tell
 the checker and the parent to report that number, never a position in the diff.
 The console shows the same numbers.
 
+## Instruction files
+
+The parent judge reads the repository root's `AGENTS.md` and `CLAUDE.md`
+(each if present), then the files picked for the project in
+[`judge_context`](configuration.md#judge_context-object), in that order. A
+file read twice (a symlink to another, or the same text) is kept once, and
+`@file` imports are not followed. A picked file missing from the checkout is
+skipped and listed as missing on the run page; it never refuses the push.
+Together the files may hold at most 200 KB (204800 bytes): over that the push
+is refused, naming each file and its size, because nothing is truncated.
+
 ## Severity
 
 Every violation has a severity:
 
 - **block** — only for (a) a correctness bug or an unrequested behaviour
   change, (b) a data-safety or security risk, (c) a clear violation of a
-  written skill rule or a principle in `CLAUDE.md`, or (d) a plan that cannot
+  written skill rule or a principle in the repository's instruction files, or (d) a plan that cannot
   be executed as written. It must carry `evidence`; without it, it counts as a
   warning.
 - **ask** — the change follows a recorded instruction of the user that

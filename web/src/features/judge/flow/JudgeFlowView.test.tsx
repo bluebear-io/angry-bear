@@ -45,5 +45,32 @@ describe('judge run page', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('1:15')).toBeInTheDocument()
     expect(screen.getByText('$0.08')).toBeInTheDocument()
+    expect(screen.queryByText(/Context files missing/)).not.toBeInTheDocument()
+  })
+
+  it('lists the picked context files the root judge did not find', async () => {
+    render(
+      <FixtureRouter>
+        <JudgeFlowView
+          run={{
+            kind: 'ready',
+            data: {
+              meta: { ...SAMPLE_RUN_META, contextMissing: ['docs/gone.md', 'notes/old.md'] },
+              flow: buildFlowState(SAMPLE_RUN_META, SAMPLE_RUN_EVENTS),
+              summary: RUNNING_SUMMARY,
+              projectName: 'acme/api',
+              checkerSession: undefined,
+              parentSession: undefined,
+            },
+          }}
+          elapsedSeconds={75}
+          onOpenChecker={() => {}}
+        />
+      </FixtureRouter>
+    )
+
+    expect(
+      await screen.findByText('Context files missing: docs/gone.md, notes/old.md')
+    ).toBeInTheDocument()
   })
 })

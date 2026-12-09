@@ -827,3 +827,52 @@ func TestIsSkipped(t *testing.T) {
 		})
 	}
 }
+
+func TestSetContextPicksRejectsEscapes(t *testing.T) {
+	for _, bad := range []string{"../x", "/etc/passwd", "docs/../../x", "", "."} {
+		t.Run(bad, func(t *testing.T) {
+			home := t.TempDir()
+			err := SetContextPicks(home, "acme/widgets", []string{"docs/ok.md", bad})
+			if err == nil {
+				t.Fatalf("got nil error for %q, want an error", bad)
+			}
+			_, statErr := os.Stat(GlobalConfigPath(home))
+			if !os.IsNotExist(statErr) {
+				t.Errorf("got config written (stat err %v), want nothing written", statErr)
+			}
+		})
+	}
+}
+
+func TestSetContextPicksKeepsOtherProjectsAndKeys(t *testing.T) {
+	home := t.TempDir()
+	err := SetSkipped(home, "b/two", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = SetContextPicks(home, "acme/widgets", []string{"docs/a.md", "b.md"})
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	err = SetContextPicks(home, "b/two", []string{"x.md"})
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	err = SetContextPicks(home, "b/two", nil)
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	g, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ContextPicks(g, "acme/widgets"), []string{"docs/a.md", "b.md"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got picks %v, want %v", got, want)
+	}
+	if got := ContextPicks(g, "b/two"); len(got) != 0 {
+		t.Errorf("got picks %v, want none", got)
+	}
+	if !IsSkipped(g, "b/two") {
+		t.Errorf("got b/two not skipped, want skipped")
+	}
+}

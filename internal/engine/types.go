@@ -39,6 +39,9 @@ type GlobalConfig struct {
 	Judge *JudgeConfig `json:"judge,omitempty"`
 	// SkippedProjects are the project keys angry-bear leaves alone.
 	SkippedProjects []string `json:"skipped_projects,omitempty"`
+	// JudgeContext are, per project key, the repo-relative files the root
+	// judge reads after AGENTS.md and CLAUDE.md.
+	JudgeContext map[string][]string `json:"judge_context,omitempty"`
 }
 
 // JudgeConfig configures the commit judge. Every zero field takes its default

@@ -187,7 +187,18 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 	if p.TooBig != "" {
 		return denyf("Commit judge: %s's change is %d KB, more than one judge can read well (%d KB): split that file.", p.TooBig, p.TooBigSize/1024, s.MaxDiffBytes/1000)
 	}
-	return startOrAnswer(top, session, ch, files, p, ported, s, store, env)
+	ctxFiles, missing, err := LoadContext(top, s.ContextPicks)
+	if err != nil {
+		return denyf("Commit judge: %v.", err)
+	}
+	return startOrAnswer(top, session, ch, files, p, ported, judgeContext{files: ctxFiles, missing: missing}, s, store, env)
+}
+
+// judgeContext is what the root judge reads besides the change, and the
+// picks it could not find.
+type judgeContext struct {
+	files   []ContextFile
+	missing []string
 }
 
 func filePaths(files []File) []string {
@@ -327,7 +338,7 @@ func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, cos
 	return p, nil
 }
 
-func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, s Settings, store *Store, env Env) Decision {
+func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, jc judgeContext, s Settings, store *Store, env Env) Decision {
 	refusal := store.Refusal(session, top, ch.Branch)
 	last := store.LastVerdict(session, top)
 	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, nil)
@@ -380,7 +391,7 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	if err != nil {
 		return deny("Commit judge: still checking this push against the skills. Run the same command again in a minute.")
 	}
-	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, s, store)
+	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, jc, s, store)
 	if err != nil {
 		releaseLock(lockFile, token)
 		return denyf("Commit judge: %v; run the same command again.", err)
@@ -487,7 +498,7 @@ func releaseLock(lockFile, token string) {
 
 // writeJob writes each checker's diff (and delta, on a follow-up) and returns
 // the job.
-func writeJob(top, session, branch, key, head string, files []File, p *PushPlan, ported *Ported, s Settings, store *Store) (*Job, error) {
+func writeJob(top, session, branch, key, head string, files []File, p *PushPlan, ported *Ported, jc judgeContext, s Settings, store *Store) (*Job, error) {
 	if err := ensureDir(s.StateDir); err != nil {
 		return nil, fmt.Errorf("creating judge state dir: %w", err)
 	}
@@ -507,10 +518,6 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	whole := store.path("change-" + key + ".patch")
 	if err := os.WriteFile(whole, []byte(NumberedDiff(p.Diff)), 0o644); err != nil {
 		return nil, err
-	}
-	claudeMd := ""
-	if data, err := os.ReadFile(filepath.Join(top, "CLAUDE.md")); err == nil {
-		claudeMd = string(data)
 	}
 	var principles []Principle
 	for _, sk := range p.Skills {
@@ -546,9 +553,9 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	}
 	return &Job{
 		RunID: runID, Branch: branch,
-		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
+		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing,
 		Parent: ParentInput{
-			Policy: s.SeverityPolicy, Top: top, Principles: principles, ClaudeMd: claudeMd, Files: files,
+			Policy: s.SeverityPolicy, Top: top, Principles: principles, Context: jc.files, Files: files,
 			DiffFile: whole, Ported: ported, RequirePlan: s.RequirePlan, PlanDirs: s.PlanPaths,
 		},
 		ReadDirs: readDirs, EstUSD: p.EstUSD, CheckerUSD: p.Costs.Checker, ParentUSD: p.Costs.Parent,

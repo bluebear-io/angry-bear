@@ -46,7 +46,10 @@ type Settings struct {
 	Skipped bool
 	// Project is the repository's project key, recorded with each run so the
 	// console can place the run after its checkout is gone.
-	Project         string
+	Project string
+	// ContextPicks are the files the root judge reads after AGENTS.md and
+	// CLAUDE.md, relative to the repository root.
+	ContextPicks    []string
 	CheckerModel    string
 	ParentModel     string
 	CheckerEffort   string

@@ -67,12 +67,14 @@ type Job struct {
 	LockToken   string      `json:"lock_token"`
 	FollowUp    *FollowUp   `json:"follow_up,omitempty"`
 	DeltaError  string      `json:"delta_error,omitempty"`
-	EstUSD      float64     `json:"est_usd"`
-	CheckerUSD  float64     `json:"checker_usd"`
-	ParentUSD   float64     `json:"parent_usd"`
-	Concurrency int         `json:"concurrency"`
-	Checker     string      `json:"checker_model"`
-	ParentModel string      `json:"parent_model"`
+	// ContextMissing are the picked context files absent from the checkout.
+	ContextMissing []string `json:"context_missing,omitempty"`
+	EstUSD         float64  `json:"est_usd"`
+	CheckerUSD     float64  `json:"checker_usd"`
+	ParentUSD      float64  `json:"parent_usd"`
+	Concurrency    int      `json:"concurrency"`
+	Checker        string   `json:"checker_model"`
+	ParentModel    string   `json:"parent_model"`
 	// CheckerEffort and ParentEffort are the sessions' effort levels.
 	CheckerEffort string `json:"checker_effort"`
 	ParentEffort  string `json:"parent_effort"`
@@ -174,6 +176,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
 			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
 			CheckerModel: j.Checker, ParentModel: j.ParentModel, CheckerEffort: j.CheckerEffort, ParentEffort: j.ParentEffort,
+			ContextMissing: j.ContextMissing,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {

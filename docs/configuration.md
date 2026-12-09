@@ -218,6 +218,16 @@ Directory names to hide in the TUI tree picker when browsing for file paths. The
 
 [Project keys](#projects) angry-bear leaves alone. For a skipped project the hook allows every call and records nothing, and the judge never runs. Only the machine `~/.angry-bear/config.json` holds it: the Projects page of the web console edits it (a sorted, unique list), and a project's own `config.json` never has one.
 
+#### `judge_context` (object)
+
+**Default:** absent
+
+Per [project key](#projects), the files the commit judge's parent judge reads
+after the root `AGENTS.md` and `CLAUDE.md`, as clean paths relative to the
+repository root, for example `{"acme/api": ["docs/style.md"]}`. A path that is
+absolute or leaves the root is rejected. Only the machine
+`~/.angry-bear/config.json` holds it. See [instruction files](judge.md#instruction-files).
+
 #### `judge` (object)
 
 **Default:** absent (the commit judge is off)

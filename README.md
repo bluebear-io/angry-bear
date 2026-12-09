@@ -358,7 +358,9 @@ On every `git push` the agent makes, the judge:
    skill's files, whatever their size, and refuses the push as "too big,
    split it" when it would take more than 12 reviewers (there is no cost cap:
    a big push's cost is paid and logged);
-3. runs the checkers (6 at once) and then a parent judge through your own
+3. runs the checkers (6 at once) and then a parent judge, which also reads the
+   root `AGENTS.md`, `CLAUDE.md` and the files picked in `judge_context`
+   (200 KB at most in all), through your own
    `claude` CLI, in the background. Both run Opus 5.5 (`claude-opus-5-5`) at
    `medium` effort by default; `judge.checker_model` and `judge.parent_model`
    take `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` or

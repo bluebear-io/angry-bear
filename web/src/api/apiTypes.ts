@@ -140,6 +140,8 @@ type RawRunMeta = {
   parent_model?: string
   checker_effort?: string
   parent_effort?: string
+  // The picked context files the root judge did not find in the checkout.
+  context_missing?: string[]
   // Set on a push let through with the override push option: no checker ran.
   override?: { command: string; violations: number }
 }

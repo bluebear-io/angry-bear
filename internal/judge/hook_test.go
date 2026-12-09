@@ -510,6 +510,7 @@ func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
 	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
 	h := &hookEnv{s: testSettings(t)}
 	h.s.Project = "acme/widgets"
+	h.s.ContextPicks = []string{"docs/gone.md"}
 	h.push(r, "s1")
 	j := h.job(t)
 	st := NewStore(h.s.StateDir)
@@ -523,6 +524,9 @@ func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
 	}
 	if meta.Project != "acme/widgets" {
 		t.Errorf("got run project %q, want acme/widgets", meta.Project)
+	}
+	if !reflect.DeepEqual(meta.ContextMissing, []string{"docs/gone.md"}) {
+		t.Errorf("got run context missing %v, want [docs/gone.md]", meta.ContextMissing)
 	}
 	if meta.CheckerModel != "claude-sonnet-5-5" || meta.ParentModel != "claude-opus-5-5" || meta.CheckerEffort != "low" || meta.ParentEffort != "high" {
 		t.Errorf("got checker %q %q and parent %q %q, want claude-sonnet-5-5 low and claude-opus-5-5 high", meta.CheckerModel, meta.CheckerEffort, meta.ParentModel, meta.ParentEffort)
@@ -566,5 +570,31 @@ func TestHookNumbersDiffLinesByTheNewFile(t *testing.T) {
 		if !strings.Contains(string(data), "data, _ := os.ReadFile") || numbered == 0 {
 			t.Errorf("%s has no numbered new-file lines:\n%s", filepath.Base(patch), data)
 		}
+	}
+}
+
+func TestHookGivesTheParentTheContextAndRecordsMissingPicks(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"CLAUDE.md": "claude rules", "docs/style.md": "style rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.ContextPicks = []string{"docs/style.md", "docs/gone.md"}
+	h.push(r, "s")
+	j := h.job(t)
+	want := []ContextFile{{Path: "CLAUDE.md", Text: "claude rules"}, {Path: "docs/style.md", Text: "style rules"}}
+	if !reflect.DeepEqual(j.Parent.Context, want) {
+		t.Errorf("got parent context %+v, want %+v", j.Parent.Context, want)
+	}
+	if !reflect.DeepEqual(j.ContextMissing, []string{"docs/gone.md"}) {
+		t.Errorf("got missing %v, want [docs/gone.md]", j.ContextMissing)
+	}
+}
+
+func TestHookDeniesContextOverTheCap(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": strings.Repeat("a", MaxContextBytes+1), "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "AGENTS.md") || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want a refusal naming AGENTS.md and no job", d, len(h.started))
 	}
 }

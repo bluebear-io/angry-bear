@@ -46,6 +46,8 @@ type RunMeta struct {
 	ParentModel   string `json:"parent_model,omitempty"`
 	CheckerEffort string `json:"checker_effort,omitempty"`
 	ParentEffort  string `json:"parent_effort,omitempty"`
+	// ContextMissing are the picked context files the root judge did not find.
+	ContextMissing []string `json:"context_missing,omitempty"`
 	// Override is set on a push let through with the override option: no
 	// checker ran.
 	Override *Override `json:"override,omitempty"`

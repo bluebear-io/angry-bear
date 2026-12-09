@@ -1,209 +1,175 @@
-import type { RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
+import type { Run, RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
 
-export const ERRORS_CHECKER = 'go-coding-standards: errors'
-export const TESTS_CHECKER = 'go-coding-standards: tests'
-export const VIEWS_CHECKER = 'frontend-coding-standards'
+// A three-checker run in the shape the judge records (see ~/.angry-bear/judge/runs):
+// sessions read the judge's patch of the change, outside the checkout, then
+// the repository's own files.
 
-const file = (path: string, skill: string) => ({ path, skills: [skill] })
+export const TOP = '/Users/dev/work/acme-api'
+const PATCH = '/Users/dev/.angry-bear/judge/change-30f05d7b2c4440a8'
 
-const aspect = (skill: string, name: string) => ({ skill, name, text: '' })
+export const ERRORS_CHECKER = 'errors-wrapped'
+export const TESTS_CHECKER = 'go-tests: table tests'
+export const DOCS_CHECKER = 'docs-standards'
+
+export const ERRORS_FILES = ['config.go', 'internal/loader/loader.go']
+export const TESTS_FILES = ['config_test.go']
+export const DOCS_FILES = ['README.md', 'docs/config.md']
+
+const checker = (skill: string, name: string, files: string[], diff: number) => ({
+  skill,
+  aspect: { skill, name, text: '' },
+  files: files.map((path) => ({ path, skills: [skill] })),
+  diffFile: `${PATCH}-${diff}.patch`,
+})
 
 export const SAMPLE_RUN_META: RunMeta = {
-  id: '20261208T100000Z-a1b2c3',
-  top: '/Users/dev/work/angry-bear',
-  branch: 'feat/console-v2',
-  session: 'session-1',
-  started: '2026-12-08T10:00:00Z',
+  id: '20261209T092320Z-97cb8d',
+  top: TOP,
+  branch: 'feature/read-config',
+  session: 'demo-judge-1',
+  started: '2026-12-09T09:23:20Z',
+  checkerModel: 'sonnet',
+  parentModel: 'opus',
   checkers: [
-    {
-      skill: 'go-coding-standards',
-      aspect: aspect('go-coding-standards', ERRORS_CHECKER),
-      files: [
-        file('internal/judge/job.go', 'go-coding-standards'),
-        file('internal/judge/runs.go', 'go-coding-standards'),
-      ],
-    },
-    {
-      skill: 'go-coding-standards',
-      aspect: aspect('go-coding-standards', TESTS_CHECKER),
-      files: [file('internal/judge/job_test.go', 'go-coding-standards')],
-    },
-    {
-      skill: 'frontend-coding-standards',
-      aspect: aspect('frontend-coding-standards', VIEWS_CHECKER),
-      files: [
-        file('web/src/features/judge/flow/JudgeFlowView.tsx', 'frontend-coding-standards'),
-        file('web/src/features/judge/runs/JudgeRunsView.tsx', 'frontend-coding-standards'),
-        file('web/src/app/index.css', 'frontend-coding-standards'),
-      ],
-    },
+    checker('errors-wrapped', ERRORS_CHECKER, ERRORS_FILES, 0),
+    checker('go-tests', TESTS_CHECKER, TESTS_FILES, 1),
+    checker('docs-standards', DOCS_CHECKER, DOCS_FILES, 2),
   ],
 }
 
 const at = (second: number) =>
-  `2026-12-08T10:${String(Math.floor(second / 60)).padStart(2, '0')}:${String(second % 60).padStart(2, '0')}Z`
+  new Date(Date.parse(SAMPLE_RUN_META.started) + second * 1000).toISOString()
 
-export const WRITE_ERROR_SUMMARY = 'the error from os.WriteFile is dropped'
+type CheckerEvent = Omit<RunEvent, 'at' | 'checker' | 'checkerIndex'>
+
+const NAMES = [ERRORS_CHECKER, TESTS_CHECKER, DOCS_CHECKER]
+
+const of = (index: number, second: number, event: CheckerEvent): RunEvent => ({
+  ...event,
+  at: at(second),
+  checker: NAMES[index],
+  checkerIndex: index,
+})
+
+export const READ_ERROR_SUMMARY = 'os.ReadFile error discarded with `_`'
+export const PARENT_SAYS = 'Two blocks with evidence in config.go; the stale doc is a warning.'
 
 export const REFUSED_VERDICT: NonNullable<RunEvent['verdict']> = {
   verdict: 'fail',
   violations: [
     {
-      file: 'internal/judge/job.go',
-      line: 88,
-      skill: 'go-coding-standards',
-      rule: 'Handle every error',
-      why: 'A failed verdict write is ignored, so the hook later reads no verdict.',
-      evidence: '_ = os.WriteFile(j.VerdictFile, data, 0o644)',
+      file: 'config.go',
+      line: 11,
+      skill: 'errors-wrapped',
+      rule: 'Never ignore a returned error: assign it and handle it.',
+      why: '`data, _ := os.ReadFile(path)` throws away the read error, so a missing file gives back an empty Config.',
+      evidence: 'config.go:11 `data, _ := os.ReadFile(path)`',
       severity: 'block',
     },
     {
-      file: 'web/src/features/judge/flow/JudgeFlowView.tsx',
-      line: 30,
-      skill: 'frontend-coding-standards',
-      rule: 'Views are presentational',
-      why: 'The view calls an RTK Query hook instead of receiving the run as a prop.',
-      severity: 'ask',
-      question: 'Keep the fetch in the view, or move it to the controller?',
+      file: 'config.go',
+      line: 13,
+      skill: 'errors-wrapped',
+      rule: 'Never ignore a returned error: assign it and handle it.',
+      why: 'The error json.Unmarshal returns is never handled, so malformed JSON gives back a zero Config.',
+      evidence: 'config.go:13 `json.Unmarshal(data, &c)`',
+      severity: 'block',
+    },
+    {
+      file: 'docs/config.md',
+      line: 4,
+      skill: 'docs-standards',
+      rule: 'Docs match the code.',
+      why: 'The doc still says LoadConfig never fails.',
+      severity: 'warn',
     },
   ],
-  seconds: 140,
+  seconds: 28,
 }
 
-// A refused run, in the order the judge recorded it.
+// A refused run, in the order the judge recorded it. Two checkers run at
+// once; the docs checker starts when the tests checker is done.
 export const SAMPLE_RUN_EVENTS: RunEvent[] = [
-  { type: 'checker_started', at: at(1), checker: ERRORS_CHECKER, checkerIndex: 0 },
-  { type: 'checker_started', at: at(1), checker: TESTS_CHECKER, checkerIndex: 1 },
-  {
-    type: 'tool_use',
-    at: at(4),
-    checker: ERRORS_CHECKER,
-    checkerIndex: 0,
-    tool: 'Read',
-    path: 'internal/judge/job.go',
-  },
-  {
-    type: 'tool_use',
-    at: at(5),
-    checker: TESTS_CHECKER,
-    checkerIndex: 1,
-    tool: 'Read',
-    path: 'internal/judge/job_test.go',
-  },
-  {
+  of(0, 0, { type: 'checker_started' }),
+  of(1, 0, { type: 'checker_started' }),
+  of(0, 5, { type: 'tool_use', tool: 'Read', path: `${PATCH}-0.patch` }),
+  of(1, 5, { type: 'tool_use', tool: 'Read', path: `${PATCH}-1.patch` }),
+  of(0, 7, { type: 'tool_use', tool: 'Read', path: `${TOP}/config.go` }),
+  of(1, 9, { type: 'text', text: 'config_test.go covers the missing-file and bad-JSON cases.' }),
+  of(1, 10, { type: 'checker_done', cost: 0.0812, seconds: 10 }),
+  of(2, 10, { type: 'checker_started' }),
+  of(0, 11, {
     type: 'finding',
-    at: at(20),
-    checker: ERRORS_CHECKER,
-    checkerIndex: 0,
-    file: 'internal/judge/job.go',
-    line: 88,
+    file: 'config.go',
+    line: 11,
     severity: 'block',
-    summary: WRITE_ERROR_SUMMARY,
-  },
-  {
-    type: 'text',
-    at: at(38),
-    checker: ERRORS_CHECKER,
-    checkerIndex: 0,
-    text: 'Checked every error path of RunJob.',
-  },
-  {
-    type: 'checker_done',
-    at: at(42),
-    checker: ERRORS_CHECKER,
-    checkerIndex: 0,
-    cost: 0.12,
-    seconds: 41,
-  },
-  { type: 'checker_started', at: at(42), checker: VIEWS_CHECKER, checkerIndex: 2 },
-  {
-    type: 'tool_use',
-    at: at(45),
-    checker: VIEWS_CHECKER,
-    checkerIndex: 2,
-    tool: 'Read',
-    path: 'web/src/features/judge/flow/JudgeFlowView.tsx',
-  },
-  {
+    summary: READ_ERROR_SUMMARY,
+  }),
+  of(0, 11, {
     type: 'finding',
-    at: at(50),
-    checker: TESTS_CHECKER,
-    checkerIndex: 1,
-    file: 'internal/judge/job_test.go',
-    line: 12,
+    file: 'config.go',
+    line: 13,
+    severity: 'block',
+    summary: 'json.Unmarshal error ignored',
+  }),
+  of(2, 13, { type: 'tool_use', tool: 'Read', path: `${PATCH}-2.patch` }),
+  of(0, 13, { type: 'checker_done', cost: 0.1241, seconds: 13 }),
+  of(2, 16, {
+    type: 'finding',
+    file: 'docs/config.md',
+    line: 4,
     severity: 'warn',
-    summary: 'the test asserts a constant',
-  },
-  {
-    type: 'checker_done',
-    at: at(53),
-    checker: TESTS_CHECKER,
-    checkerIndex: 1,
-    cost: 0.08,
-    seconds: 52,
-  },
-  {
-    type: 'finding',
-    at: at(90),
-    checker: VIEWS_CHECKER,
-    checkerIndex: 2,
-    file: 'web/src/features/judge/flow/JudgeFlowView.tsx',
-    line: 30,
-    severity: 'ask',
-    summary: 'the view fetches its own data',
-  },
-  {
-    type: 'checker_done',
-    at: at(105),
-    checker: VIEWS_CHECKER,
-    checkerIndex: 2,
-    cost: 0.15,
-    seconds: 63,
-  },
-  { type: 'parent_started', at: at(105) },
-  { type: 'tool_use', at: at(110), checker: 'parent', tool: 'Read', path: 'internal/judge/job.go' },
-  { type: 'verdict', at: at(141), cost: 0.62, verdict: REFUSED_VERDICT },
+    summary: 'the doc still says LoadConfig never fails',
+  }),
+  of(2, 18, { type: 'checker_done', cost: 0.0903, seconds: 8 }),
+  { type: 'parent_started', at: at(18) },
+  { type: 'tool_use', at: at(22), checker: 'parent', tool: 'Read', path: `${PATCH}.patch` },
+  { type: 'tool_use', at: at(24), checker: 'parent', tool: 'Read', path: `${TOP}/config.go` },
+  { type: 'text', at: at(30), checker: 'parent', text: PARENT_SAYS },
+  { type: 'verdict', at: at(34), cost: 0.8306, verdict: REFUSED_VERDICT },
 ]
 
-// After this many events the errors checker is done, the tests checker still
-// runs and the views checker has not started.
+// After this many events the tests checker is done, the errors checker still
+// runs and the docs checker has not started.
 export const MID_RUN_EVENT_COUNT = 7
+
+export const PARENT_RUNNING_EVENT_COUNT = SAMPLE_RUN_EVENTS.length - 1
 
 export const RUNNING_SUMMARY: RunSummary = {
   status: 'running',
   refused: false,
   blocking: 0,
   warnings: 0,
-  totalCost: 0,
+  totalCost: 0.0812,
 }
 
 export const REFUSED_SUMMARY: RunSummary = {
   status: 'fail',
   refused: true,
   blocking: 2,
-  warnings: 0,
-  totalCost: 0.62,
-  durationSeconds: 141,
+  warnings: 1,
+  refusing: [0, 1],
+  totalCost: 0.8306,
+  durationSeconds: 34,
 }
 
 export const UNREADABLE_REASON = 'no readable verdict'
 
-export const ERROR_MESSAGE =
-  'no readable verdict from the checkers of go-coding-standards: tests after 63 s'
+export const ERROR_MESSAGE = 'no readable verdict from the checkers of go-tests after 10 s'
 
 // The tests checker answers without a readable verdict, so the run ends in an
 // error verdict before the parent starts.
 export const ERROR_VERDICT_EVENTS: RunEvent[] = [
-  ...SAMPLE_RUN_EVENTS.slice(0, 13).map((event) =>
-    event.type === 'checker_done' && event.checker === TESTS_CHECKER
+  ...SAMPLE_RUN_EVENTS.slice(0, 14).map((event) =>
+    event.type === 'checker_done' && event.checkerIndex === 1
       ? { ...event, failed: true, reason: UNREADABLE_REASON }
       : event
   ),
   {
     type: 'verdict',
-    at: at(106),
-    cost: 0.35,
-    verdict: { verdict: 'error', violations: null, message: ERROR_MESSAGE, seconds: 63 },
+    at: at(19),
+    cost: 0.2956,
+    verdict: { verdict: 'error', violations: null, message: ERROR_MESSAGE, seconds: 19 },
   },
 ]
 
@@ -212,30 +178,21 @@ export const ERROR_SUMMARY: RunSummary = {
   refused: false,
   blocking: 0,
   warnings: 0,
-  totalCost: 0.35,
-  durationSeconds: 106,
+  totalCost: 0.2956,
+  durationSeconds: 19,
   message: ERROR_MESSAGE,
 }
 
 const WARNING_VERDICT: NonNullable<RunEvent['verdict']> = {
   verdict: 'fail',
-  violations: [
-    {
-      file: 'internal/judge/job_test.go',
-      line: 12,
-      skill: 'go-coding-standards',
-      rule: 'Tests catch real bugs',
-      why: 'The test asserts a constant.',
-      severity: 'warn',
-    },
-  ],
-  seconds: 140,
+  violations: [REFUSED_VERDICT.violations?.[2]].filter((violation) => violation !== undefined),
+  seconds: 28,
 }
 
 // A fail whose only violation warns: the judge lets the push through.
 export const WARNING_ONLY_EVENTS: RunEvent[] = [
   ...SAMPLE_RUN_EVENTS.slice(0, -1),
-  { type: 'verdict', at: at(141), cost: 0.62, verdict: WARNING_VERDICT },
+  { type: 'verdict', at: at(34), cost: 0.8306, verdict: WARNING_VERDICT },
 ]
 
 export const WARNING_ONLY_SUMMARY: RunSummary = {
@@ -243,4 +200,33 @@ export const WARNING_ONLY_SUMMARY: RunSummary = {
   refused: false,
   blocking: 0,
   warnings: 1,
+  refusing: [],
 }
+
+const PASS_VERDICT: NonNullable<RunEvent['verdict']> = {
+  verdict: 'pass',
+  violations: [],
+  seconds: 28,
+}
+
+export const PASSED_EVENTS: RunEvent[] = [
+  ...SAMPLE_RUN_EVENTS.slice(0, -1),
+  { type: 'verdict', at: at(34), cost: 0.8306, verdict: PASS_VERDICT },
+]
+
+export const PASSED_SUMMARY: RunSummary = {
+  ...REFUSED_SUMMARY,
+  status: 'pass',
+  refused: false,
+  blocking: 0,
+  warnings: 0,
+  refusing: [],
+}
+
+export const sampleRun = (events: RunEvent[], summary: RunSummary): Run => ({
+  meta: SAMPLE_RUN_META,
+  events,
+  summary,
+  project: 'acme/api',
+  projectName: 'acme/api',
+})

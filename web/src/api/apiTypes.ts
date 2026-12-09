@@ -120,6 +120,9 @@ type RawRunMeta = {
   session: string
   started: string
   checkers: RawChecker[] | null
+  // Absent in runs recorded before the judge recorded its models.
+  checker_model?: string
+  parent_model?: string
 }
 
 type RawViolation = {
@@ -176,6 +179,8 @@ type RawRunSummary = {
   refused: boolean
   blocking: number
   warnings: number
+  // Indexes of the verdict's violations that refuse the push.
+  refusing?: number[]
   // What the checkers have spent while the run goes; once it has a verdict,
   // the run's total, parent judge included.
   total_cost: number
@@ -185,7 +190,14 @@ type RawRunSummary = {
 
 type RawRunListItem = RawRunMeta & { project: string; summary: RawRunSummary }
 
-type RawRun = { meta: RawRunMeta; events: RawRunEvent[]; summary: RawRunSummary }
+type RawRun = {
+  meta: RawRunMeta
+  events: RawRunEvent[]
+  summary: RawRunSummary
+  // The key and display name of the project the run's checkout belongs to.
+  project: string
+  project_name: string
+}
 
 type RawAnger = {
   score: number

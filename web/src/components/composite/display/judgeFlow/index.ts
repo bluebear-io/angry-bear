@@ -1,12 +1,13 @@
 export { FlowGraphView } from './FlowGraphView'
+export { LiveFeedView } from './LiveFeedView'
 export { buildFlowState } from './buildFlowState'
-export { runOutcome } from './utils'
+export { clock, money, plural, runOutcome } from './utils'
 export type {
   Bubble,
   CheckerState,
+  FeedItem,
   FlowState,
   FlowStatus,
-  NodeState,
   RunOutcome,
   Verdict,
 } from './types'

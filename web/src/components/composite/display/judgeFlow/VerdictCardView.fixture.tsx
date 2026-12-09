@@ -1,38 +1,28 @@
-import { VerdictCardView } from './VerdictCardView'
 import {
-  ERROR_MESSAGE,
   ERROR_SUMMARY,
+  PASSED_SUMMARY,
   REFUSED_SUMMARY,
   REFUSED_VERDICT,
   RUNNING_SUMMARY,
+  WARNING_ONLY_SUMMARY,
 } from './sampleRun'
+import { VerdictCardView } from './VerdictCardView'
 
-const warningOnly = {
+const WARNING_VERDICT = {
   ...REFUSED_VERDICT,
-  violations: (REFUSED_VERDICT.violations ?? []).map((violation) => ({
-    ...violation,
-    severity: 'warn',
-  })),
+  violations: (REFUSED_VERDICT.violations ?? []).slice(2),
 }
 
 export default {
-  Pending: <VerdictCardView verdict={undefined} summary={RUNNING_SUMMARY} />,
-  Passed: (
-    <VerdictCardView
-      verdict={{ verdict: 'pass', violations: [], seconds: 90 }}
-      summary={{ ...REFUSED_SUMMARY, status: 'pass', refused: false, blocking: 0 }}
-    />
-  ),
-  PassedWithWarnings: (
-    <VerdictCardView
-      verdict={warningOnly}
-      summary={{ ...REFUSED_SUMMARY, refused: false, blocking: 0, warnings: 2 }}
-    />
-  ),
+  Waiting: <VerdictCardView verdict={undefined} summary={RUNNING_SUMMARY} />,
   Refused: <VerdictCardView verdict={REFUSED_VERDICT} summary={REFUSED_SUMMARY} />,
+  Warned: <VerdictCardView verdict={WARNING_VERDICT} summary={WARNING_ONLY_SUMMARY} />,
+  Passed: (
+    <VerdictCardView verdict={{ verdict: 'pass', violations: [] }} summary={PASSED_SUMMARY} />
+  ),
   Error: (
     <VerdictCardView
-      verdict={{ verdict: 'error', violations: null, message: ERROR_MESSAGE }}
+      verdict={{ verdict: 'error', violations: null, message: ERROR_SUMMARY.message }}
       summary={ERROR_SUMMARY}
     />
   ),

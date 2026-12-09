@@ -1,10 +1,9 @@
 import { Badge } from '@components/base/Badge'
-import { Heading } from '@components/base/Heading'
 import { Text } from '@components/base/Text'
 import { cn } from '@shared/utils/cn'
-import { location, runOutcome, severityTone } from './utils'
+import { location, plural, runOutcome, tagToneClass } from './utils'
 import type { RunSummary } from '@api/apiTypes'
-import type { RunOutcome, Verdict, Violation } from './types'
+import type { RunOutcome, Tone, Verdict, Violation } from './types'
 
 export type VerdictCardViewProps = {
   // Undefined until the run writes its verdict event.
@@ -12,18 +11,46 @@ export type VerdictCardViewProps = {
   summary: RunSummary
 }
 
-const outcomeLook = (outcome: RunOutcome): { title: string; className: string } => {
+type Look = { title: string; note: string; className: string; titleClass: string }
+
+const outcomeLook = (outcome: RunOutcome, summary: RunSummary): Look => {
   switch (outcome) {
     case 'running':
-      return { title: 'Waiting for the verdict', className: 'border-border border-dashed' }
+      return {
+        title: 'Waiting for the verdict',
+        note: 'The verdict appears when the parent judge answers.',
+        className: 'border-border border-dashed',
+        titleClass: 'text-muted-foreground',
+      }
     case 'passed':
-      return { title: 'Push passed', className: 'border-success' }
+      return {
+        title: 'Push passed',
+        note: 'no violations: the push went through',
+        className: 'border-success bg-success/10',
+        titleClass: 'text-success',
+      }
     case 'warned':
-      return { title: 'Passed with warnings', className: 'border-warning' }
+      return {
+        title: `Passed with ${plural(summary.warnings, 'warning')}`,
+        note: 'the push went through; the agent gets the warnings after it',
+        className: 'border-severity-medium bg-severity-medium-deep/20',
+        titleClass: 'text-severity-medium-soft',
+      }
     case 'refused':
-      return { title: 'Push refused', className: 'border-destructive' }
+      return {
+        title: `Push refused · ${plural(summary.blocking, 'block')}, ${plural(summary.warnings, 'warning')}`,
+        note: "sent to the agent as the hook's answer",
+        className:
+          'border-severity-critical bg-severity-critical-deep/20 motion-safe:animate-verdict-shake',
+        titleClass: 'text-severity-critical-soft',
+      }
     case 'error':
-      return { title: 'Judge error', className: 'border-warning' }
+      return {
+        title: 'Judge error',
+        note: 'the judge could not decide; see why below',
+        className: 'border-warning',
+        titleClass: 'text-warning',
+      }
     default: {
       const exhaustive: never = outcome
       return exhaustive
@@ -31,65 +58,71 @@ const outcomeLook = (outcome: RunOutcome): { title: string; className: string } 
   }
 }
 
+// The server decides which violations refuse; a refusing "ask" waits for the user.
+const violationTone = (violation: Violation, refuses: boolean): Tone => {
+  if (!refuses) return 'warn'
+  return violation.severity === 'ask' ? 'ask' : 'block'
+}
+
 export const VerdictCardView = ({ verdict, summary }: VerdictCardViewProps) => {
   const outcome = runOutcome(summary)
-  const look = outcomeLook(outcome)
+  const look = outcomeLook(outcome, summary)
   const violations = verdict?.violations ?? []
+  const refusing = new Set(summary.refusing ?? [])
 
-  const renderViolation = (violation: Violation, index: number) => (
-    <li key={`${violation.file}-${violation.line}-${index}`} className="flex flex-col gap-1 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Text as="span" variant="label" className="break-all">
-          {location(violation.file, violation.line)}
+  const renderViolation = (violation: Violation, index: number) => {
+    const tone = violationTone(violation, refusing.has(index))
+    return (
+      <li
+        key={`${violation.file}-${violation.line}-${index}`}
+        className="flex items-baseline gap-2.5"
+      >
+        <Text
+          as="span"
+          size="xs"
+          weight="bold"
+          className={cn('shrink-0 rounded px-1.5 py-0.5 uppercase', tagToneClass(tone))}
+        >
+          {tone}
         </Text>
-        <Badge variant="outline">{violation.skill}</Badge>
-        {violation.severity && (
-          <Text
-            as="span"
-            variant="caption"
-            weight="semibold"
-            className={severityTone(violation.severity).text}
-          >
-            {violation.severity}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Text as="span" size="sm" className="font-mono break-all">
+              {location(violation.file, violation.line)}
+            </Text>
+            <Badge variant="outline">{violation.skill}</Badge>
+          </div>
+          <Text variant="bodySmall" weight="medium">
+            {violation.rule}
           </Text>
-        )}
-      </div>
-      <Text variant="bodySmall" weight="medium">
-        {violation.rule}
-      </Text>
-      <Text variant="bodySmall" color="muted">
-        {violation.why}
-      </Text>
-    </li>
-  )
-
-  const renderPending = () => (
-    <Text variant="bodySmall" color="muted">
-      The verdict appears when the parent judge answers.
-    </Text>
-  )
-
-  const renderVerdict = () => (
-    <>
-      <Heading as="h3" variant="h3">
-        {look.title}
-      </Heading>
-      {summary.message && <Text variant="bodySmall">{summary.message}</Text>}
-      {violations.length > 0 && (
-        <ol className="divide-border flex flex-col divide-y">{violations.map(renderViolation)}</ol>
-      )}
-    </>
-  )
+          <Text variant="bodySmall" color="muted">
+            {violation.why}
+          </Text>
+          {violation.question && <Text variant="bodySmall">{violation.question}</Text>}
+        </div>
+      </li>
+    )
+  }
 
   return (
     <section
       aria-label="Verdict"
+      data-outcome={outcome}
       className={cn(
-        'bg-card flex w-full max-w-3xl flex-col gap-2 rounded-xl border-2 p-4',
+        'bg-card flex w-full max-w-190 flex-col gap-2.5 rounded-xl border-2 px-4.5 py-4',
         look.className
       )}
     >
-      {outcome === 'running' ? renderPending() : renderVerdict()}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <Text size="base" weight="bold" className={look.titleClass}>
+          {look.title}
+        </Text>
+        <Text variant="caption">{look.note}</Text>
+      </div>
+      {summary.message && <Text variant="bodySmall">{summary.message}</Text>}
+      {violations.length > 0 && (
+        <ol className="flex flex-col gap-3">{violations.map(renderViolation)}</ol>
+      )}
     </section>
   )
 }

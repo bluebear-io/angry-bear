@@ -1,6 +1,7 @@
 import { ALL_FILTER_VALUE } from '@components/composite/controls/inputs/consts'
 import { AgentBadgesView } from './AgentBadgesView'
 import { GlobalFilterBarView } from './GlobalFilterBarView'
+import { HeaderBearView } from './HeaderBearView'
 
 const projects = [
   { value: 'github.com/bluebear-io/blueden', label: 'bluebear-io/blueden' },
@@ -28,6 +29,14 @@ const badges = (
 
 const noop = () => {}
 
+const bear = (
+  <HeaderBearView
+    anger={{ score: 3, level: 'grumpy', next: 5 }}
+    reaction={null}
+    onReactionEnd={noop}
+  />
+)
+
 export default {
   Everything: (
     <GlobalFilterBarView
@@ -37,6 +46,7 @@ export default {
       agentOptions={agents}
       range="24h"
       badges={badges}
+      bear={bear}
       errorMessage={undefined}
       onProjectChange={noop}
       onAgentChange={noop}
@@ -51,6 +61,7 @@ export default {
       agentOptions={agents}
       range="7d"
       badges={badges}
+      bear={bear}
       errorMessage={undefined}
       onProjectChange={noop}
       onAgentChange={noop}
@@ -65,6 +76,7 @@ export default {
       agentOptions={[]}
       range="24h"
       badges={null}
+      bear={null}
       errorMessage="listing projects: permission denied"
       onProjectChange={noop}
       onAgentChange={noop}

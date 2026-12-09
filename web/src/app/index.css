@@ -40,13 +40,53 @@
   }
 }
 
-/* A judge flow connector's dashes moving along the line; one period of its 4 4 dash array. */
+/* The judge flow's motion. A wire's dashes move along it, one period of its 8 4 dash
+   array per cycle; a running node pulses; a new speech bubble pops in; a refusal shakes. */
 @theme {
-  --animate-dash-flow: dash-flow 0.8s linear infinite;
+  --animate-dash-flow: dash-flow 0.6s linear infinite;
+  --animate-flow-pulse: flow-pulse 1.4s infinite;
+  --animate-bubble-pop: bubble-pop 0.25s ease-out;
+  --animate-verdict-shake: verdict-shake 0.4s ease-in-out 2;
 
   @keyframes dash-flow {
     to {
-      stroke-dashoffset: -8;
+      stroke-dashoffset: -12;
+    }
+  }
+
+  @keyframes flow-pulse {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--flow-active) 55%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 12px color-mix(in oklab, var(--flow-active) 0%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--flow-active) 0%, transparent);
+    }
+  }
+
+  @keyframes bubble-pop {
+    0% {
+      transform: scale(0.6) translateY(6px);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1) translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes verdict-shake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    25% {
+      transform: translateX(-4px);
+    }
+    75% {
+      transform: translateX(4px);
     }
   }
 }
@@ -59,7 +99,7 @@
   --animate-bear-shake: bear-shake 0.25s linear infinite;
   --animate-bear-glow: bear-glow 1s ease-in-out infinite;
   --animate-bear-steam: bear-steam 1.4s ease-out infinite;
-  --animate-bear-stomp: bear-stomp 0.6s ease-out 1;
+  --animate-bear-stomp: bear-stomp 0.9s ease-out 1;
   --animate-bear-celebrate: bear-celebrate 1.6s ease-in-out 1;
   --animate-bear-sparkle: bear-sparkle 0.8s ease-in-out 2;
 
@@ -135,14 +175,22 @@
     100% {
       transform: translateY(0) scale(1);
     }
-    30% {
+    20% {
       transform: translateY(-8%) scale(0.97, 1.04);
     }
-    55% {
+    37% {
       transform: translateY(2%) scale(1.08, 0.9);
     }
-    75% {
+    50% {
       transform: translateY(0) scale(0.98, 1.02);
+    }
+    60%,
+    80% {
+      transform: translateX(-6%) rotate(-4deg);
+    }
+    70%,
+    90% {
+      transform: translateX(6%) rotate(4deg);
     }
   }
 
@@ -197,6 +245,17 @@
   --color-severity-low: var(--severity-low);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-severity-critical-soft: var(--severity-critical-soft);
+  --color-severity-critical-deep: var(--severity-critical-deep);
+  --color-severity-high-soft: var(--severity-high-soft);
+  --color-severity-high-deep: var(--severity-high-deep);
+  --color-severity-medium-soft: var(--severity-medium-soft);
+  --color-severity-medium-deep: var(--severity-medium-deep);
+  --color-success-soft: var(--success-soft);
+  --color-bubble: var(--bubble);
+  --color-bubble-foreground: var(--bubble-foreground);
+  --color-flow-active: var(--flow-active);
+  --color-flow-done: var(--flow-done);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -252,6 +311,15 @@
   --orange-500: oklch(0.705 0.213 47.604);
   --amber-500: oklch(0.769 0.188 70.08);
   --green-500: oklch(0.723 0.219 149.579);
+  /* Light and deep steps of the severity hues, for speech bubbles and verdict tags. */
+  --red-200: oklch(0.885 0.062 18.334); /* #FECACA */
+  --red-900: oklch(0.396 0.141 25.723); /* #7F1D1D */
+  --orange-200: oklch(0.901 0.076 70.697); /* #FED7AA */
+  --orange-900: oklch(0.408 0.123 38.172); /* #7C2D12 */
+  --amber-200: oklch(0.924 0.12 95.746); /* #FDE68A */
+  --amber-900: oklch(0.414 0.112 45.904); /* #78350F */
+  --green-200: oklch(0.925 0.084 155.995); /* #BBF7D0 */
+  --blue-500: oklch(0.623 0.214 259.815); /* #3B82F6 */
   --yellow-500: oklch(0.795 0.184 86.047);
 
   --warm-0: oklch(0.999 0.007 106.5); /* #FFFFFA */
@@ -312,6 +380,19 @@
   --severity-low: var(--brand-400);
   --success: var(--green-500);
   --warning: var(--yellow-500);
+  --severity-critical-soft: var(--red-200);
+  --severity-critical-deep: var(--red-900);
+  --severity-high-soft: var(--orange-200);
+  --severity-high-deep: var(--orange-900);
+  --severity-medium-soft: var(--amber-200);
+  --severity-medium-deep: var(--amber-900);
+  --success-soft: var(--green-200);
+  /* A judge session's speech bubble: light, with dark text, on the dark canvas. */
+  --bubble: var(--neutral-50);
+  --bubble-foreground: var(--neutral-950);
+  /* A judge flow wire or node at work, and a wire whose work is done. */
+  --flow-active: var(--brand-400);
+  --flow-done: var(--blue-500);
   --border: var(--warm-700);
   --border-strong: var(--warm-600);
   --input: var(--warm-700);

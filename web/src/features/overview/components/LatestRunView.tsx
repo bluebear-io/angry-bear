@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Badge } from '@components/base/Badge'
 import { Button } from '@components/base/Button'
 import { Text } from '@components/base/Text'
+import { plural } from '@components/composite/display/judgeFlow'
 import type { LatestRunSummary } from '../types'
 
 export type LatestRunViewProps = {
@@ -44,7 +45,8 @@ export const LatestRunView = ({ run }: LatestRunViewProps) => (
       {renderOutcome(run.outcome)}
     </div>
     <Text variant="caption">
-      Started {run.started} · {run.checkerCount} checkers · {run.violationCount} violations
+      Started {run.started} · {plural(run.checkerCount, 'checker')} ·{' '}
+      {plural(run.violationCount, 'violation')}
     </Text>
     {run.message && <Text variant="bodySmall">{run.message}</Text>}
     <Button asChild variant="link" className="self-start p-0">

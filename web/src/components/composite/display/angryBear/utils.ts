@@ -43,11 +43,13 @@ export const angerProgress = (score: number, level: AngerLevel, next: number): n
   return Math.round(((score - floor) / (next - floor)) * 100)
 }
 
+// A new violation shows the furious face for the length of the stomp.
 export const moodOf = (level: AngerLevel, reaction: BearReaction | null): BearMood => {
   switch (reaction) {
     case 'celebrate':
       return 'happy'
     case 'stomp':
+      return 'furious'
     case null:
       return level
     default: {

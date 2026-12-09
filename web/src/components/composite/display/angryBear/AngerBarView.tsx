@@ -1,11 +1,15 @@
 import { Text } from '@components/base/Text'
+import { cn } from '@shared/utils/cn'
 import { angerProgress, levelLabel } from './utils'
 import type { AngerLevel } from '@api/apiTypes'
+import type { BearSize } from './types'
 
 export type AngerBarViewProps = {
   score: number
   level: AngerLevel
   next: number
+  // sm is the header's compact bar: the level and score on one line above it.
+  size?: BearSize
 }
 
 const fillClass = (level: AngerLevel): string => {
@@ -42,20 +46,27 @@ const progressLabel = (level: AngerLevel): string => {
   }
 }
 
-export const AngerBarView = ({ score, level, next }: AngerBarViewProps) => {
+export const AngerBarView = ({ score, level, next, size = 'lg' }: AngerBarViewProps) => {
   const progress = angerProgress(score, level, next)
+  const violations = score === 1 ? '1 violation' : `${score} violations`
 
-  const renderLabels = () => (
-    <div className="flex items-baseline justify-between gap-4">
-      <Text as="span" variant="label">
-        {levelLabel(level)}
+  const renderLabels = () =>
+    size === 'sm' ? (
+      <Text as="span" variant="caption" className="whitespace-nowrap">
+        {levelLabel(level)} · {violations}
       </Text>
-      <Text as="span" variant="caption">
-        {score === 1 ? '1 violation' : `${score} violations`}
-      </Text>
-    </div>
-  )
+    ) : (
+      <div className="flex items-baseline justify-between gap-4">
+        <Text as="span" variant="label">
+          {levelLabel(level)}
+        </Text>
+        <Text as="span" variant="caption">
+          {violations}
+        </Text>
+      </div>
+    )
 
+  // The fill's width eases to each new score the server sends.
   const renderBar = () => (
     <div
       role="progressbar"
@@ -63,16 +74,23 @@ export const AngerBarView = ({ score, level, next }: AngerBarViewProps) => {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={progress}
-      className="bg-muted h-2 overflow-hidden rounded-full"
+      className={cn('bg-muted overflow-hidden rounded-full', size === 'sm' ? 'h-1.5' : 'h-2')}
     >
       <svg className="block size-full" aria-hidden>
-        <rect height="100%" width={`${progress}%`} className={fillClass(level)} />
+        <rect
+          height="100%"
+          width={`${progress}%`}
+          className={cn(
+            'transition-[width,fill] duration-700 ease-out motion-reduce:transition-none',
+            fillClass(level)
+          )}
+        />
       </svg>
     </div>
   )
 
   return (
-    <div className="flex w-full max-w-xs flex-col gap-1.5">
+    <div className={cn('flex w-full flex-col', size === 'sm' ? 'w-32 gap-1' : 'max-w-xs gap-1.5')}>
       {renderLabels()}
       {renderBar()}
     </div>

@@ -11,6 +11,8 @@ export type GlobalFilterBarViewProps = {
   agentOptions: FilterOption[]
   range: string
   badges: ReactNode
+  // The compact bear and its anger bar, at the header's end.
+  bear: ReactNode
   errorMessage: string | undefined
   onProjectChange: (value: string) => void
   onAgentChange: (value: string) => void
@@ -24,6 +26,7 @@ export const GlobalFilterBarView = ({
   agentOptions,
   range,
   badges,
+  bear,
   errorMessage,
   onProjectChange,
   onAgentChange,
@@ -56,7 +59,10 @@ export const GlobalFilterBarView = ({
         triggerClassName="w-40"
         onChange={onRangeChange}
       />
-      <div className="ml-auto pb-2">{badges}</div>
+      <div className="ml-auto flex items-center gap-6">
+        {badges}
+        {bear}
+      </div>
     </div>
     {errorMessage && (
       <Text variant="caption" color="destructive" role="alert">

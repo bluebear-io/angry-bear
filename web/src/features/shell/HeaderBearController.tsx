@@ -1,14 +1,8 @@
-import { AngryBearView, useBearAnger } from '@components/composite/display/angryBear'
+import { useBearAnger } from '@components/composite/display/angryBear'
+import { HeaderBearView } from './HeaderBearView'
 
 export const HeaderBearController = () => {
   const { anger, reaction, onReactionEnd } = useBearAnger()
 
-  return (
-    <AngryBearView
-      level={anger?.level ?? 'calm'}
-      reaction={reaction}
-      size="sm"
-      onReactionEnd={onReactionEnd}
-    />
-  )
+  return <HeaderBearView anger={anger} reaction={reaction} onReactionEnd={onReactionEnd} />
 }

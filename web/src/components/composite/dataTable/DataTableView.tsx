@@ -9,7 +9,7 @@ import {
   TableRow,
 } from '@components/base/Table'
 import { cn } from '@shared/utils/cn'
-import { ACTIONS_COLUMN_CLASS } from './consts'
+import { ACTIONS_COLUMN_CLASS, FLEX_WIDTH_CLASS } from './consts'
 import { columnClassName } from './utils'
 import type { ColumnSpec } from './types'
 
@@ -35,7 +35,11 @@ export const DataTableView = <Row,>({
       <TableRow>
         {columns.map((column) => (
           <TableHead key={column.id} className={columnClassName(column)}>
-            {column.header}
+            {column.flex ? (
+              <div className={FLEX_WIDTH_CLASS[column.width]}>{column.header}</div>
+            ) : (
+              column.header
+            )}
           </TableHead>
         ))}
         {renderRowActions && (
@@ -65,7 +69,10 @@ export const DataTableView = <Row,>({
   )
 
   return (
-    <Table className="table-fixed">
+    // A fixed layout ignores a cell's min-width, so a flex column's floor sits in
+    // its header's content, which min-w-max counts: a narrow table scrolls
+    // sideways instead of squeezing the flex column to nothing.
+    <Table className="min-w-max table-fixed">
       {renderHeader()}
       <TableBody>{rows.map(renderRow)}</TableBody>
     </Table>

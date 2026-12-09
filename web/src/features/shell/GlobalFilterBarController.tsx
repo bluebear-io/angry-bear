@@ -6,6 +6,7 @@ import { errorMessage } from '@shared/utils/queryState'
 import { AgentBadgesView } from './AgentBadgesView'
 import { AGENTS_POLL_MS } from './consts'
 import { GlobalFilterBarView } from './GlobalFilterBarView'
+import { HeaderBearController } from './HeaderBearController'
 import {
   agentBadges,
   agentOptions,
@@ -47,6 +48,7 @@ export const GlobalFilterBarController = () => {
       agentOptions={agentChoices}
       range={filters.range}
       badges={<AgentBadgesView badges={badges} />}
+      bear={<HeaderBearController />}
       errorMessage={failure ? errorMessage(failure) : undefined}
       onProjectChange={(value) => setProjects(fromSelectValue(value))}
       onAgentChange={(value) => setAgents(fromSelectValue(value))}

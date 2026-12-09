@@ -1,7 +1,6 @@
-import type { BadgeProps } from '@components/base/Badge'
-import { NEUTRAL_TONE, SEVERITY_TONE } from './consts'
+import { TOOL_VERBS } from './consts'
 import type { RunSummary } from '@api/apiTypes'
-import type { Bubble, FlowStatus, RunOutcome } from './types'
+import type { CheckerState, FlowStatus, RunOutcome, Tone } from './types'
 
 export const runOutcome = (summary: RunSummary): RunOutcome => {
   switch (summary.status) {
@@ -20,58 +19,173 @@ export const runOutcome = (summary: RunSummary): RunOutcome => {
   }
 }
 
-// The model picks a finding's severity, so an unknown one is shown in a neutral tone.
-export const severityTone = (severity: string | undefined) =>
-  (severity && SEVERITY_TONE[severity]) || NEUTRAL_TONE
-
-export const statusBadgeVariant = (status: FlowStatus): NonNullable<BadgeProps['variant']> => {
-  switch (status) {
-    case 'waiting':
-      return 'outline'
-    case 'running':
-      return 'default'
-    case 'done':
-      return 'secondary'
-    case 'failed':
-      return 'destructive'
-    default: {
-      const exhaustive: never = status
-      return exhaustive
-    }
-  }
-}
-
-export const connectorStrokeClass = (status: FlowStatus): string => {
-  switch (status) {
-    case 'waiting':
-      return 'stroke-border'
-    case 'running':
-      return 'stroke-primary'
-    case 'done':
-      return 'stroke-success'
-    case 'failed':
-      return 'stroke-destructive'
-    default: {
-      const exhaustive: never = status
-      return exhaustive
-    }
-  }
-}
-
-export const bubbleKindLabel = (kind: Bubble['kind']): string => {
-  switch (kind) {
-    case 'tool':
-      return 'tool'
-    case 'finding':
-      return 'finding'
-    case 'text':
-      return 'says'
-    default: {
-      const exhaustive: never = kind
-      return exhaustive
-    }
-  }
-}
+export const plural = (count: number, one: string, many = `${one}s`): string =>
+  `${count} ${count === 1 ? one : many}`
 
 export const location = (file: string, line: number | undefined): string =>
   line ? `${file}:${line}` : file
+
+// The model picks a finding's severity, so an unknown one is plain talk.
+export const severityTone = (severity: string | undefined): Tone => {
+  switch (severity) {
+    case 'block':
+    case 'ask':
+    case 'warn':
+      return severity
+    default:
+      return 'neutral'
+  }
+}
+
+const TONE_RANK: Tone[] = ['block', 'ask', 'warn']
+
+// A checker's worst finding, or pass once it is done with none.
+export const checkerTone = (checker: CheckerState): Tone => {
+  if (checker.status === 'failed') return 'failed'
+  const tones = checker.findings.map((finding) => severityTone(finding.severity))
+  const worst = TONE_RANK.find((tone) => tones.includes(tone))
+  if (worst) return worst
+  return checker.status === 'done' ? 'pass' : 'neutral'
+}
+
+export const fileTone = (checker: CheckerState, file: string): Tone => {
+  const tones = checker.findings
+    .filter((finding) => finding.file === file)
+    .map((finding) => severityTone(finding.severity))
+  return TONE_RANK.find((tone) => tones.includes(tone)) ?? 'neutral'
+}
+
+// A path the session read, relative to the checkout; undefined for a file
+// outside it, such as the judge's own patch of the change.
+export const repoPath = (top: string, path: string): string | undefined => {
+  if (!path.startsWith('/')) return path
+  const prefix = top.endsWith('/') ? top : `${top}/`
+  return path.startsWith(prefix) ? path.slice(prefix.length) : undefined
+}
+
+export const toolText = (tool: string, path: string): string =>
+  `${TOOL_VERBS[tool] ?? tool} ${path}`
+
+// m:ss from the run's start.
+export const clock = (started: string, at: string): string => {
+  const seconds = Math.max(0, Math.floor((Date.parse(at) - Date.parse(started)) / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export const money = (usd: number): string => `$${usd.toFixed(2)}`
+
+export const bubbleToneClass = (tone: Tone): string => {
+  switch (tone) {
+    case 'block':
+    case 'failed':
+      return 'bg-severity-critical-soft'
+    case 'ask':
+      return 'bg-severity-high-soft'
+    case 'warn':
+      return 'bg-severity-medium-soft'
+    case 'pass':
+      return 'bg-success-soft'
+    case 'neutral':
+      return 'bg-bubble'
+    default: {
+      const exhaustive: never = tone
+      return exhaustive
+    }
+  }
+}
+
+export const toneTextClass = (tone: Tone): string => {
+  switch (tone) {
+    case 'block':
+    case 'failed':
+      return 'text-severity-critical'
+    case 'ask':
+      return 'text-severity-high'
+    case 'warn':
+      return 'text-severity-medium'
+    case 'pass':
+      return 'text-success'
+    case 'neutral':
+      return 'text-muted-foreground'
+    default: {
+      const exhaustive: never = tone
+      return exhaustive
+    }
+  }
+}
+
+export const toneDotClass = (tone: Tone): string => {
+  switch (tone) {
+    case 'block':
+    case 'failed':
+      return 'bg-severity-critical'
+    case 'ask':
+      return 'bg-severity-high'
+    case 'warn':
+      return 'bg-severity-medium'
+    case 'pass':
+      return 'bg-success'
+    case 'neutral':
+      return 'bg-flow-active'
+    default: {
+      const exhaustive: never = tone
+      return exhaustive
+    }
+  }
+}
+
+// A verdict tag: light text on the deep step of the severity's hue.
+export const tagToneClass = (tone: Tone): string => {
+  switch (tone) {
+    case 'block':
+    case 'failed':
+      return 'bg-severity-critical-deep text-severity-critical-soft'
+    case 'ask':
+      return 'bg-severity-high-deep text-severity-high-soft'
+    case 'warn':
+      return 'bg-severity-medium-deep text-severity-medium-soft'
+    case 'pass':
+    case 'neutral':
+      return 'bg-muted text-muted-foreground'
+    default: {
+      const exhaustive: never = tone
+      return exhaustive
+    }
+  }
+}
+
+export const nodeBorderClass = (status: FlowStatus, tone: Tone): string => {
+  switch (status) {
+    case 'waiting':
+      return 'border-border-strong'
+    case 'running':
+      return 'border-flow-active'
+    case 'failed':
+      return 'border-severity-critical'
+    case 'done':
+      return tone === 'neutral' ? 'border-success' : toneBorderClass(tone)
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+const toneBorderClass = (tone: Tone): string => {
+  switch (tone) {
+    case 'block':
+    case 'failed':
+      return 'border-severity-critical'
+    case 'ask':
+      return 'border-severity-high'
+    case 'warn':
+      return 'border-severity-medium'
+    case 'pass':
+    case 'neutral':
+      return 'border-success'
+    default: {
+      const exhaustive: never = tone
+      return exhaustive
+    }
+  }
+}

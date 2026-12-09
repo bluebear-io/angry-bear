@@ -30,3 +30,10 @@ window.matchMedia = (query: string): MediaQueryList => ({
 Element.prototype.scrollIntoView = () => {}
 Element.prototype.hasPointerCapture = () => false
 Element.prototype.releasePointerCapture = () => {}
+
+// jsdom has no layout, so nothing ever resizes; the judge flow observes its nodes.
+window.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}

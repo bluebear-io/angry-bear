@@ -1,10 +1,8 @@
-// How many of a node's newest bubbles show before it is expanded.
-export const VISIBLE_BUBBLE_COUNT = 3
-
-export const SEVERITY_TONE: Record<string, { text: string; border: string }> = {
-  block: { text: 'text-severity-critical', border: 'border-severity-critical' },
-  ask: { text: 'text-severity-high', border: 'border-severity-high' },
-  warn: { text: 'text-severity-medium', border: 'border-severity-medium' },
+// The tools whose path a bubble names, and the verb it says them with.
+export const TOOL_VERBS: Record<string, string> = {
+  Read: 'Reading',
+  Grep: 'Searching',
+  Glob: 'Listing',
 }
 
-export const NEUTRAL_TONE = { text: 'text-muted-foreground', border: 'border-border' }
+export const PARENT_WHO = 'parent judge'

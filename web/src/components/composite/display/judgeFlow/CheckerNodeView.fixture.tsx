@@ -3,27 +3,57 @@ import type { CheckerState } from './types'
 
 const checker: CheckerState = {
   index: 0,
-  name: 'go-coding-standards: errors',
-  skill: 'go-coding-standards',
-  files: 2,
+  name: 'errors-wrapped',
+  skill: 'errors-wrapped',
+  files: ['config.go', 'internal/loader/loader.go'],
   status: 'running',
-  bubbles: [
-    { kind: 'tool', text: 'Read internal/judge/job.go', at: '2026-12-08T10:00:04Z' },
-    {
-      kind: 'finding',
-      text: 'internal/judge/job.go:88 the error from os.WriteFile is dropped',
-      severity: 'block',
-      at: '2026-12-08T10:00:20Z',
-    },
-    { kind: 'tool', text: 'Grep WriteFile internal/judge', at: '2026-12-08T10:00:24Z' },
-    { kind: 'text', text: 'Checked every error path of RunJob.', at: '2026-12-08T10:00:38Z' },
-  ],
+  bubble: { text: 'Reading config.go', tone: 'neutral', seq: 4 },
+  findings: [],
 }
 
+const findings = [
+  {
+    file: 'config.go',
+    line: 11,
+    severity: 'block',
+    summary: 'os.ReadFile error discarded with `_`',
+  },
+  { file: 'config.go', line: 13, severity: 'block', summary: 'json.Unmarshal error ignored' },
+]
+
 export default {
-  Waiting: <CheckerNodeView checker={{ ...checker, status: 'waiting', bubbles: [] }} />,
-  Running: <CheckerNodeView checker={checker} />,
-  Done: <CheckerNodeView checker={{ ...checker, status: 'done', cost: 0.12, seconds: 41 }} />,
+  Waiting: (
+    <CheckerNodeView
+      checker={{ ...checker, status: 'waiting', bubble: undefined }}
+      model="sonnet"
+    />
+  ),
+  Checking: <CheckerNodeView checker={checker} model="sonnet" />,
+  Blocks: (
+    <CheckerNodeView
+      checker={{
+        ...checker,
+        status: 'done',
+        cost: 0.12,
+        seconds: 13,
+        findings,
+        bubble: { text: 'config.go:13 json.Unmarshal error ignored', tone: 'block', seq: 9 },
+      }}
+      model="sonnet"
+    />
+  ),
+  Pass: (
+    <CheckerNodeView
+      checker={{
+        ...checker,
+        status: 'done',
+        cost: 0.08,
+        seconds: 10,
+        bubble: { text: 'config_test.go covers the missing-file case.', tone: 'neutral', seq: 5 },
+      }}
+      model="sonnet"
+    />
+  ),
   Failed: (
     <CheckerNodeView
       checker={{
@@ -33,16 +63,13 @@ export default {
         seconds: 63,
         failure: 'no readable verdict',
       }}
+      model={undefined}
     />
   ),
-  LongName: (
-    <div className="w-72">
-      <CheckerNodeView
-        checker={{
-          ...checker,
-          name: 'frontend-coding-standards: Components and hooks, render functions and ordering',
-        }}
-      />
-    </div>
+  AspectName: (
+    <CheckerNodeView
+      checker={{ ...checker, name: 'go-tests: table tests and helpers', skill: 'go-tests' }}
+      model="sonnet"
+    />
   ),
 }

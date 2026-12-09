@@ -20,6 +20,7 @@ import {
   SAMPLE_RUN_META,
   TESTS_CHECKER,
   TESTS_FILES,
+  TOP,
   UNREADABLE_REASON,
   WARNING_ONLY_EVENTS,
   WARNING_ONLY_SUMMARY,
@@ -218,6 +219,51 @@ describe('judge flow tree', () => {
     expect(first).toHaveAttribute('data-status', 'waiting')
     expect(second).toHaveAttribute('data-status', 'running')
     expect(screen.getAllByRole('status', { name: `${ERRORS_CHECKER} says` })).toHaveLength(1)
+  })
+
+  it('keeps a parent violation only on the aspect checker that found it, whatever path form it uses', () => {
+    const files = [{ path: 'config.go', skills: ['errors-wrapped'] }]
+    const aspect = (name: string) => ({
+      skill: 'errors-wrapped',
+      aspect: { skill: 'errors-wrapped', name, text: '' },
+      files,
+    })
+    const meta: RunMeta = {
+      ...SAMPLE_RUN_META,
+      checkers: [aspect('errors: ignored'), aspect('errors: wrap')],
+    }
+    const at = SAMPLE_RUN_META.started
+    const found = (index: number, file: string, line: number): RunEvent => ({
+      type: 'finding',
+      at,
+      checkerIndex: index,
+      file,
+      line,
+      severity: 'block',
+      summary: `finding at ${line}`,
+    })
+    const events: RunEvent[] = [
+      // Model paths: a ./ prefix and an absolute path in the checkout.
+      found(0, './config.go', 11),
+      found(1, `${TOP}/config.go`, 20),
+      {
+        type: 'verdict',
+        at,
+        verdict: {
+          verdict: 'fail',
+          // The parent's violations name no aspect, in yet another path form.
+          violations: [
+            { file: 'b/config.go', line: 11, skill: 'errors-wrapped', rule: 'r', why: 'w' },
+          ],
+        },
+      },
+    ]
+    const [ignored, wrap] = buildFlowState(meta, events).checkers
+
+    expect(ignored.findings).toEqual([
+      expect.objectContaining({ file: 'config.go', dropped: false }),
+    ])
+    expect(wrap.findings).toEqual([expect.objectContaining({ file: 'config.go', dropped: true })])
   })
 
   it('replays a finished run into the same final view as following it live', () => {

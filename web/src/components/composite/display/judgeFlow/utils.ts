@@ -67,6 +67,21 @@ export const repoPath = (top: string, path: string): string | undefined => {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined
 }
 
+// The repository path a model meant: relative to top, without "./", and
+// without a diff's "a/" or "b/" unless that names a real directory of a known
+// path. The server's review normalizes the same way.
+export const normalizePath = (top: string, path: string, known: string[]): string => {
+  let normalized = path.trim()
+  if (normalized.startsWith('/')) normalized = repoPath(top, normalized) ?? normalized
+  while (normalized.startsWith('./')) normalized = normalized.slice(2)
+  if (known.includes(normalized)) return normalized
+  for (const prefix of ['a/', 'b/']) {
+    const rest = normalized.slice(prefix.length)
+    if (normalized.startsWith(prefix) && known.includes(rest)) return rest
+  }
+  return normalized
+}
+
 export const toolText = (tool: string, path: string): string =>
   `${TOOL_VERBS[tool] ?? tool} ${path}`
 

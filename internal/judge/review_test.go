@@ -231,3 +231,107 @@ func TestReviewShowsFindingsTheParentDropped(t *testing.T) {
 		t.Errorf("a finding the verdict kept shows once, as the verdict's: %+v", cfg)
 	}
 }
+
+// writeTwoAspectRun records a run whose errors skill has two aspect
+// checkers over the same files, as an unmerged split plans them.
+func writeTwoAspectRun(t *testing.T, events ...RunEvent) (string, RunMeta) {
+	t.Helper()
+	dir := t.TempDir()
+	patch := filepath.Join(t.TempDir(), "change-k-0.patch")
+	if err := os.WriteFile(patch, []byte(NumberedDiff(reviewDiff)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := []File{{Path: "config.go"}, {Path: "util.go"}}
+	meta := RunMeta{ID: "r", Top: "/work/repo", Started: time.Now(), Checkers: []Checker{
+		{Skill: "errors", Aspect: Aspect{Name: "errors: ignored", Text: ruleIgnored}, Files: files, DiffFile: patch},
+		{Skill: "errors", Aspect: Aspect{Name: "errors: wrap", Text: ruleWrap}, Files: files, DiffFile: patch},
+	}}
+	rec := NewRecorder(dir, meta, NewStore(t.TempDir()))
+	for _, e := range events {
+		rec.Emit(e)
+	}
+	meta, _, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, meta
+}
+
+func reviewOf(t *testing.T, dir string, meta RunMeta, n int) CheckerReview {
+	t.Helper()
+	_, evs, err := ReadRun(dir, meta.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReviewChecker(dir, meta, evs, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestReviewGivesAParentViolationOnlyToTheAspectThatFoundIt(t *testing.T) {
+	// The parent's verdict names no aspect: the ignored-errors aspect found
+	// line 3, and the wrap rule's text is the wrap aspect's.
+	verdict := &Verdict{Verdict: "fail", Violations: []Violation{
+		{File: "config.go", Line: 3, Skill: "errors", Rule: "errors must be handled", Why: "dropped", Evidence: "data, _ :=", Severity: SeverityBlock},
+		{File: "util.go", Line: 1, Skill: "errors", Rule: ruleWrap, Why: "no wrap", Evidence: "Load", Severity: SeverityBlock},
+	}}
+	dir, meta := writeTwoAspectRun(t,
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "config.go", Line: 3, Severity: SeverityBlock, Summary: "ReadFile error discarded"},
+		RunEvent{Type: EventVerdict, Verdict: verdict},
+	)
+	ignored, wrap := reviewOf(t, dir, meta, 0), reviewOf(t, dir, meta, 1)
+	if f := fileOf(t, ignored, "config.go"); f.Status != FileFail || f.Findings != 1 || f.Dropped != 0 {
+		t.Errorf("the aspect that found config.go:3 keeps it: %+v", f)
+	}
+	if f := fileOf(t, wrap, "config.go"); f.Status != FilePass || f.Findings != 0 {
+		t.Errorf("the other aspect never reported config.go:3: %+v", f)
+	}
+	if f := fileOf(t, wrap, "util.go"); f.Status != FileFail || f.Findings != 1 {
+		t.Errorf("a violation no checker found goes to the aspect whose text holds its rule: %+v", f)
+	}
+	if f := fileOf(t, ignored, "util.go"); f.Status != FilePass {
+		t.Errorf("the ignored-errors aspect has no util.go violation: %+v", f)
+	}
+}
+
+func TestReviewNormalizesPathsTheModelsWrite(t *testing.T) {
+	verdict := &Verdict{Verdict: "fail", Violations: []Violation{
+		{File: "/work/repo/config.go", Line: 3, Skill: "errors", Rule: ruleIgnored, Why: "dropped", Evidence: "data, _ :=", Severity: SeverityBlock},
+		{File: "b/util.go", Line: 1, Skill: "errors", Rule: ruleWrap, Why: "no wrap", Evidence: "Load", Severity: SeverityBlock},
+	}}
+	dir, meta := writeReviewRun(t,
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "./config.go", Line: 3, Severity: SeverityBlock, Summary: "ReadFile error discarded"},
+		RunEvent{Type: EventVerdict, Verdict: verdict},
+	)
+	meta.Top = "/work/repo"
+	r := reviewOf(t, dir, meta, 0)
+	if len(r.Files) != 2 {
+		t.Fatalf("every path names one of the checker's two files: %+v", r.Files)
+	}
+	cfg := fileOf(t, r, "config.go")
+	if cfg.Findings != 1 || cfg.Dropped != 0 || len(cfg.Hunks[0].Lines[2].Comments) != 1 {
+		t.Errorf("an absolute violation path and a ./ finding path meet under line 3: %+v", cfg)
+	}
+	if util := fileOf(t, r, "util.go"); util.Status != FileFail || len(util.Hunks[0].Lines[0].Comments) != 1 {
+		t.Errorf("a b/ violation path sits under util.go line 1: %+v", util)
+	}
+}
+
+func TestNormalizePathKeepsRealDirectoriesNamedLikeDiffPrefixes(t *testing.T) {
+	known := []string{"a/after.go", "util.go"}
+	cases := map[string]string{
+		"a/after.go":         "a/after.go",
+		"b/a/after.go":       "a/after.go",
+		"./util.go":          "util.go",
+		"/work/repo/util.go": "util.go",
+		"/elsewhere/util.go": "/elsewhere/util.go",
+		"b/unknown.go":       "b/unknown.go",
+	}
+	for in, want := range cases {
+		if got := normalizePath("/work/repo", in, known); got != want {
+			t.Errorf("normalizePath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

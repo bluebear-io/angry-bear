@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // How a reviewed file fared against its checker.
@@ -93,7 +94,8 @@ func ReviewChecker(dir string, meta RunMeta, events []RunEvent, n int) (CheckerR
 		patch = ParsePatch(string(data))
 		review.DiffKept = true
 	}
-	byFile := commentsByFile(c, events, n)
+	known := knownPaths(meta, patch)
+	byFile := commentsByFile(meta, events, n, known)
 	var paths []string
 	for _, f := range c.Files {
 		paths = append(paths, f.Path)
@@ -122,13 +124,14 @@ func (fc *fileComments) add(file string, c ReviewComment) {
 	fc.comments[file] = append(fc.comments[file], c)
 }
 
-func commentsByFile(c Checker, events []RunEvent, n int) fileComments {
-	var findings []RunEvent
+func commentsByFile(meta RunMeta, events []RunEvent, n int, known []string) fileComments {
+	findings := map[int][]RunEvent{}
 	var verdict *Verdict
 	for _, e := range events {
 		switch {
-		case e.Type == EventFinding && e.CheckerIndex != nil && *e.CheckerIndex == n:
-			findings = append(findings, e)
+		case e.Type == EventFinding && e.CheckerIndex != nil:
+			e.File = normalizePath(meta.Top, e.File, known)
+			findings[*e.CheckerIndex] = append(findings[*e.CheckerIndex], e)
 		case e.Type == EventVerdict && e.Verdict != nil:
 			verdict = e.Verdict
 		}
@@ -138,7 +141,8 @@ func commentsByFile(c Checker, events []RunEvent, n int) fileComments {
 	var kept []Violation
 	if weighed {
 		for _, v := range verdict.Violations {
-			if !violationOf(c, v) {
+			v.File = normalizePath(meta.Top, v.File, known)
+			if !slices.Contains(owners(meta, v, findings), n) {
 				continue
 			}
 			kept = append(kept, v)
@@ -148,7 +152,7 @@ func commentsByFile(c Checker, events []RunEvent, n int) fileComments {
 			})
 		}
 	}
-	for _, e := range findings {
+	for _, e := range findings[n] {
 		inVerdict := slices.ContainsFunc(kept, func(v Violation) bool { return v.File == e.File && v.Line == e.Line })
 		if inVerdict {
 			continue
@@ -162,16 +166,83 @@ func commentsByFile(c Checker, events []RunEvent, n int) fileComments {
 	return out
 }
 
-// violationOf reports whether a verdict's violation is checker c's: by its
-// aspect when the judge set one, else by skill and file.
-func violationOf(c Checker, v Violation) bool {
-	if v.Aspect != "" {
-		return v.Aspect == c.Aspect.Name
+// owners are the checkers a verdict's violation belongs to. The parent
+// judge's violations name a skill but no aspect, and every unmerged aspect of
+// a skill is given the same files, so with several checkers of the skill a
+// violation goes to those that found the same file and line, else to those
+// whose aspect text holds its rule. Findings' files must be normalized.
+func owners(meta RunMeta, v Violation, findings map[int][]RunEvent) []int {
+	var same []int
+	for i, c := range meta.Checkers {
+		switch {
+		case v.Aspect != "" && c.Aspect.Name == v.Aspect:
+			return []int{i}
+		case v.Aspect == "" && c.Skill == v.Skill:
+			same = append(same, i)
+		}
 	}
-	if v.Skill != c.Skill {
-		return false
+	if len(same) == 1 {
+		files := meta.Checkers[same[0]].Files
+		if slices.ContainsFunc(files, func(f File) bool { return f.Path == v.File }) {
+			return same
+		}
+		return nil
 	}
-	return slices.ContainsFunc(c.Files, func(f File) bool { return f.Path == v.File })
+	var found, ruled []int
+	rule := strings.TrimSpace(v.Rule)
+	for _, i := range same {
+		if slices.ContainsFunc(findings[i], func(e RunEvent) bool { return e.File == v.File && e.Line == v.Line }) {
+			found = append(found, i)
+		}
+		if rule != "" && strings.Contains(meta.Checkers[i].Aspect.Text, rule) {
+			ruled = append(ruled, i)
+		}
+	}
+	if len(found) > 0 {
+		return found
+	}
+	return ruled
+}
+
+// knownPaths are the repository paths a run's findings can name: every
+// checker's files and the kept patch's.
+func knownPaths(meta RunMeta, patch []PatchFile) []string {
+	var known []string
+	for _, c := range meta.Checkers {
+		for _, f := range c.Files {
+			known = append(known, f.Path)
+		}
+	}
+	for _, f := range patch {
+		known = append(known, f.Path)
+	}
+	return known
+}
+
+// normalizePath turns a path a model wrote into the repository path the
+// diff uses: relative to top, without "./", and without a diff's "a/" or
+// "b/" unless that names a real directory of a known path.
+func normalizePath(top, path string, known []string) string {
+	p := strings.TrimSpace(path)
+	if filepath.IsAbs(p) && top != "" {
+		rel, err := filepath.Rel(top, p)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			p = filepath.ToSlash(rel)
+		}
+	}
+	for strings.HasPrefix(p, "./") {
+		p = p[2:]
+	}
+	if slices.Contains(known, p) {
+		return p
+	}
+	for _, prefix := range []string{"a/", "b/"} {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if ok && slices.Contains(known, rest) {
+			return rest
+		}
+	}
+	return p
 }
 
 func reviewFile(path string, patch []PatchFile, comments []ReviewComment) ReviewFile {

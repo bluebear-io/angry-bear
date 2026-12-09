@@ -1,5 +1,5 @@
 import { PARENT_WHO } from './consts'
-import { location, money, plural, repoPath, severityTone, toolText } from './utils'
+import { location, money, normalizePath, plural, repoPath, severityTone, toolText } from './utils'
 import type { RunEvent, RunMeta } from '@api/apiTypes'
 import type { Bubble, CheckerState, FlowState, ParentState, Tone, Violation } from './types'
 
@@ -78,10 +78,13 @@ const toolUse = (step: Step): FlowState => {
   return log(step, toolText(tool, what).trim(), 'neutral')
 }
 
+const knownPaths = (state: FlowState): string[] =>
+  state.checkers.flatMap((checker) => checker.files)
+
 const finding = (step: Step): FlowState => {
-  const { event, seq } = step
+  const { event, seq, meta, state: current } = step
   const found = {
-    file: event.file ?? '',
+    file: normalizePath(meta.top, event.file ?? '', knownPaths(current)),
     line: event.line,
     severity: event.severity,
     summary: event.summary ?? '',
@@ -130,42 +133,61 @@ const verdictText = (verdict: NonNullable<RunEvent['verdict']>): [string, Tone] 
   }
 }
 
-// Whether a verdict's violation is the checker's: by its aspect when the
-// judge set one, else by skill and file; the server joins its review the same way.
-const violationOf = (checker: CheckerState, violation: Violation): boolean =>
-  violation.aspect
-    ? violation.aspect === checker.name
-    : violation.skill === checker.skill && checker.files.includes(violation.file)
+const sameLine = (a: { file: string; line?: number }, b: { file: string; line?: number }) =>
+  a.file === b.file && (a.line ?? 0) === (b.line ?? 0)
 
-// Once the parent judge weighs the findings, those its verdict has no
-// violation for at the same file and line are marked dropped.
-const markDropped = (checker: CheckerState, violations: Violation[]): CheckerState => ({
-  ...checker,
-  findings: checker.findings.map((finding) => ({
-    ...finding,
-    dropped: !violations.some(
-      (violation) =>
-        violationOf(checker, violation) &&
-        violation.file === finding.file &&
-        (violation.line ?? 0) === (finding.line ?? 0)
-    ),
-  })),
-})
+// The checkers a verdict's violation belongs to, as the server's review joins
+// them: by its aspect when set; else the skill's one checker when it has the
+// file; else the skill's checkers that found the same file and line, else
+// those whose aspect text holds its rule. That last step only places
+// violations no checker found, so it never decides whether a finding is kept.
+const owners = (checkers: CheckerState[], violation: Violation): number[] => {
+  if (violation.aspect)
+    return checkers
+      .filter((checker) => checker.name === violation.aspect)
+      .map((checker) => checker.index)
+  const same = checkers.filter((checker) => checker.skill === violation.skill)
+  if (same.length === 1) return same[0].files.includes(violation.file) ? [same[0].index] : []
+  return same
+    .filter((checker) => checker.findings.some((found) => sameLine(found, violation)))
+    .map((checker) => checker.index)
+}
+
+// Once the parent judge weighs the findings, a checker's finding is kept
+// when a violation it owns names the same file and line, else dropped.
+const markDropped = (checkers: CheckerState[], violations: Violation[]): CheckerState[] =>
+  checkers.map((checker) => {
+    const kept = violations.filter((violation) =>
+      owners(checkers, violation).includes(checker.index)
+    )
+    return {
+      ...checker,
+      findings: checker.findings.map((found) => ({
+        ...found,
+        dropped: !kept.some((violation) => sameLine(found, violation)),
+      })),
+    }
+  })
 
 const verdict = (step: Step): FlowState => {
   const { state, event } = step
   const failed = event.verdict?.verdict === 'error'
   const weighed = event.verdict !== undefined && !failed
+  // A session still running when the verdict lands never finished.
+  const finished = state.checkers.map(
+    (checker): CheckerState =>
+      checker.status === 'running' ? { ...checker, status: 'failed' } : checker
+  )
+  const known = knownPaths(state)
+  const violations = (event.verdict?.violations ?? []).map((violation) => ({
+    ...violation,
+    file: normalizePath(step.meta.top, violation.file, known),
+  }))
   const checkerCost = state.checkers.reduce((sum, checker) => sum + (checker.cost ?? 0), 0)
   const parentRan = state.parent.status === 'running'
   const next: FlowState = {
     ...state,
-    // A session still running when the verdict lands never finished.
-    checkers: state.checkers.map((checker) => {
-      const finished: CheckerState =
-        checker.status === 'running' ? { ...checker, status: 'failed' } : checker
-      return weighed ? markDropped(finished, event.verdict?.violations ?? []) : finished
-    }),
+    checkers: weighed ? markDropped(finished, violations) : finished,
     parent: parentRan
       ? {
           ...state.parent,

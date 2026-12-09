@@ -58,3 +58,15 @@ func TestParseClaudeStreamGrepPath(t *testing.T) {
 		t.Errorf("event = %+v", got)
 	}
 }
+
+func TestParseClaudeStreamSkipsOverLongLine(t *testing.T) {
+	long := `{"type":"user","content":"` + strings.Repeat("x", maxStreamLine) + `"}` + "\n"
+	r := strings.NewReader(long + `{"type":"result","result":"done","total_cost_usd":0.5}` + "\n")
+	res := ParseClaudeStream(r, nil)
+	if res.Err != nil || res.Text != "done" || res.CostUSD == nil || *res.CostUSD != 0.5 {
+		t.Errorf("the result after an over-long line is read: %+v", res)
+	}
+	if r.Len() != 0 {
+		t.Errorf("%d bytes left unread: the CLI would block writing them", r.Len())
+	}
+}

@@ -56,6 +56,7 @@ type Job struct {
 	RunID       string      `json:"run_id"`
 	Branch      string      `json:"branch"`
 	Top         string      `json:"top"`
+	Project     string      `json:"project,omitempty"`
 	Session     string      `json:"session"`
 	Checkers    []Checker   `json:"checkers"`
 	Parent      ParentInput `json:"parent"`
@@ -167,7 +168,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	var rec *Recorder
 	if j.RunID != "" {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
-			ID: j.RunID, Top: j.Top, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
+			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {

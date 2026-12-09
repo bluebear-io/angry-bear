@@ -641,6 +641,51 @@ func TestRunsFilteredBySince(t *testing.T) {
 	}
 }
 
+func TestRunsOfDeletedCheckoutsKeepTheirProject(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	gone := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	kept := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	key := project.KeyOf(kept)
+	for _, root := range []string{gone, kept} {
+		if err := project.Record(home, key, root, "claude", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	// A run recorded with its project, from a worktree removed since.
+	dir := writeRunOf(t, s, "keyed", filepath.Join(t.TempDir(), "removed-worktree"))
+	meta := `{"id":"keyed","top":"/nowhere/removed","project":` + jsonString(key) + `,"started":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A run recorded before runs named their project, from a root the registry still lists.
+	writeRunOf(t, s, "legacy", gone)
+
+	rec := do(t, s, "GET", "/api/judge/runs?project="+url.QueryEscape(key), "", nil)
+	var got struct {
+		Data []struct {
+			ID      string `json:"id"`
+			Project string `json:"project"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	var ids []string
+	for _, r := range got.Data {
+		ids = append(ids, r.ID)
+		if r.Project != key {
+			t.Errorf("run %s project = %q, want %q", r.ID, r.Project, key)
+		}
+	}
+	slices.Sort(ids)
+	if want := []string{"keyed", "legacy"}; !slices.Equal(ids, want) {
+		t.Errorf("got runs %v, want %v", ids, want)
+	}
+}
+
 func gitRepoWithRemote(t *testing.T, remote string) string {
 	t.Helper()
 	dir := t.TempDir()

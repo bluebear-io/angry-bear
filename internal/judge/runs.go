@@ -31,8 +31,10 @@ const (
 
 // RunMeta describes one recorded judge run.
 type RunMeta struct {
-	ID       string    `json:"id"`
-	Top      string    `json:"top"`
+	ID  string `json:"id"`
+	Top string `json:"top"`
+	// Project is the project key of Top; empty in runs recorded before it was.
+	Project  string    `json:"project,omitempty"`
 	Branch   string    `json:"branch"`
 	Session  string    `json:"session"`
 	Started  time.Time `json:"started"`

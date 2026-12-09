@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bluebear-io/angry-bear/internal/adapter"
+	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/judge"
 )
 
@@ -194,5 +195,51 @@ func TestJudgePlanCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if _, err := execRoot(t, "", "judge", "plan", "a", "b"); err == nil {
 		t.Error("outside a repository is an error")
+	}
+}
+
+func gitRepoWithOrigin(t *testing.T, remote string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", remote}} {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func TestLoadJudgeSkipsBeforeReadingTheRepo(t *testing.T) {
+	home := judgeHome(t)
+	top := gitRepoWithOrigin(t, "git@github.com:skip-org/broken.git")
+	if err := os.MkdirAll(filepath.Join(top, ".angry-bear"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, ".angry-bear", "skill_enforcement.json"), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SetSkipped(home, "skip-org/broken", true); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _, err := loadJudge(top)
+	if err != nil {
+		t.Fatalf("got error %v, want a skipped repository to load nothing", err)
+	}
+	if !s.Skipped {
+		t.Error("got Skipped false, want true")
+	}
+}
+
+func TestLoadJudgeNamesTheProject(t *testing.T) {
+	judgeHome(t)
+	top := gitRepoWithOrigin(t, "git@github.com:acme/widgets.git")
+	s, _, err := loadJudge(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Project != "acme/widgets" {
+		t.Errorf("got project %q, want acme/widgets", s.Project)
 	}
 }

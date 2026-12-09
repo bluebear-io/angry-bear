@@ -45,7 +45,10 @@ const (
 type Settings struct {
 	Enabled bool
 	// Skipped is true when the user skipped the repository: it gets no judging.
-	Skipped         bool
+	Skipped bool
+	// Project is the repository's project key, recorded with each run so the
+	// console can place the run after its checkout is gone.
+	Project         string
 	CheckerModel    string
 	ParentModel     string
 	MaxCheckers     int

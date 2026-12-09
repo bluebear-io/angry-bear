@@ -50,30 +50,36 @@ everything else is a warning. Off by default: run 'angry-bear judge enable'.`,
 }
 
 // loadJudge loads the judge's settings and the enforcement rules of the
-// repository at top, the same way the enforcement hook loads them.
+// repository at top, the same way the enforcement hook loads them. A skipped
+// repository loads nothing past the skip list.
 func loadJudge(top string) (judge.Settings, []engine.MatchedRule, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("cannot determine home directory: %w", err)
 	}
+	global, err := engine.LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		return judge.Settings{}, nil, fmt.Errorf("loading global config: %w", err)
+	}
+	repo := engine.ResolveRepoIdentity(top)
+	key := project.KeyFrom(top, repo)
+	if engine.IsSkipped(global, key) {
+		return judge.Settings{Skipped: true, Project: key}, nil, nil
+	}
 	repoConfigDir := ""
-	if repo := engine.ResolveRepoIdentity(top); repo != nil {
+	if repo != nil {
 		repoConfigDir = engine.RepoConfigDir(home, repo)
 	}
 	rules, err := engine.LoadMergedConfig(top, repoConfigDir)
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading rules: %w", err)
 	}
-	cfg, err := engine.LoadGlobalConfigFromDir(repoConfigDir)
+	cfg, err := engine.LoadGlobalConfigFromDirWith(home, repoConfigDir)
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading config: %w", err)
 	}
-	global, err := engine.LoadGlobalDefaults()
-	if err != nil {
-		return judge.Settings{}, nil, fmt.Errorf("loading global config: %w", err)
-	}
 	s := judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths)
-	s.Skipped = engine.IsSkipped(global, project.KeyOf(top))
+	s.Project = key
 	return s, rules, nil
 }
 
@@ -182,6 +188,10 @@ func runJudgeStatus(cmd *cobra.Command, _ []string) error {
 	s, rules, err := loadJudge(top)
 	if err != nil {
 		return err
+	}
+	if s.Skipped {
+		fmt.Fprintf(out, "Commit judge: skipped (%s is on the skip list)\n", s.Project)
+		return nil
 	}
 	state := "off"
 	if s.Enabled {

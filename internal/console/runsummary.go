@@ -55,5 +55,5 @@ func readRunDTO(dir, id string, sc *scope) (runDTO, error) {
 	if err != nil {
 		return runDTO{}, fmt.Errorf("reading run %s: %w", id, err)
 	}
-	return runDTO{RunMeta: meta, Project: sc.runKey(meta.Top), Summary: summarizeRun(meta, evs)}, nil
+	return runDTO{RunMeta: meta, Project: sc.runKey(meta), Summary: summarizeRun(meta, evs)}, nil
 }

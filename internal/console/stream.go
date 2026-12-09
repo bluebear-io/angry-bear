@@ -143,7 +143,7 @@ func (h *hub) recordRuns(runsDir string) {
 		slog.Error("listing runs", "dir", runsDir, "error", err)
 	}
 	for _, m := range metas {
-		h.runKeys[m.ID] = sc.runKey(m.Top)
+		h.runKeys[m.ID] = sc.runKey(m)
 	}
 	for _, dir := range subdirs(runsDir) {
 		path := filepath.Join(dir, "events.jsonl")

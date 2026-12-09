@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
+	"github.com/bluebear-io/angry-bear/internal/judge"
 	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
@@ -49,13 +51,27 @@ func (sc *scope) eventKey(name string) string {
 	return name
 }
 
-// runKey is the project key of a judge run's top-level directory.
-func (sc *scope) runKey(top string) string {
-	if key, ok := sc.topKeys[top]; ok {
+// runKey is the project key of a judge run. A run recorded before runs named
+// their project is placed by its top: first among the checkouts the registry
+// lists, since a removed worktree has no remote left to read.
+func (sc *scope) runKey(m judge.RunMeta) string {
+	if m.Project != "" {
+		return m.Project
+	}
+	if key, ok := sc.topKeys[m.Top]; ok {
 		return key
 	}
-	key := project.KeyOf(top)
-	sc.topKeys[top] = key
+	key := ""
+	for _, p := range sc.list {
+		if slices.Contains(p.Roots, m.Top) {
+			key = p.Key
+			break
+		}
+	}
+	if key == "" {
+		key = project.KeyOf(m.Top)
+	}
+	sc.topKeys[m.Top] = key
 	return key
 }
 

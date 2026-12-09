@@ -504,7 +504,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	}
 	return &Job{
 		RunID: runID, Branch: branch,
-		Top: top, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
+		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
 		Parent: ParentInput{
 			Policy: s.SeverityPolicy, Top: top, Principles: principles, ClaudeMd: claudeMd, Files: files,
 			DiffFile: whole, Ported: ported, RequirePlan: s.RequirePlan, PlanDirs: s.PlanPaths,
@@ -538,6 +538,9 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 	s, rules, err := load(top)
 	if err != nil {
 		return nil, err
+	}
+	if s.Skipped {
+		return nil, errors.New("this repository is skipped")
 	}
 	m := NewSkillMap(s, rules)
 	if m == nil {

@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -424,5 +425,26 @@ func TestHookSkippedRepoAllowsPush(t *testing.T) {
 	h.s.Skipped = true
 	if d := h.push(r, "s"); d.Deny || len(h.started) > 0 {
 		t.Errorf("got %+v with %d runs, want an allow and none", d, len(h.started))
+	}
+}
+
+func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Project = "acme/widgets"
+	h.push(r, "s1")
+	j := h.job(t)
+	st := NewStore(h.s.StateDir)
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: `{"verdict":"pass","violations":[]}`}
+	}}, st)
+
+	meta, _, err := ReadRun(filepath.Join(h.s.StateDir, "runs"), j.RunID)
+	if err != nil {
+		t.Fatalf("reading run: %v", err)
+	}
+	if meta.Project != "acme/widgets" {
+		t.Errorf("got run project %q, want acme/widgets", meta.Project)
 	}
 }

@@ -626,7 +626,7 @@ func (s *Server) runList(f filter) ([]runDTO, error) {
 	}
 	runs := []runDTO{}
 	for _, m := range metas {
-		key := sc.runKey(m.Top)
+		key := sc.runKey(m)
 		if !sc.selects(key) || m.Started.Before(f.since) {
 			continue
 		}
@@ -720,7 +720,7 @@ func (s *Server) computeAnger(f filter) (angerDTO, error) {
 	}
 	var verdicts []anger.RunVerdict
 	for _, m := range runs {
-		key := sc.runKey(m.Top)
+		key := sc.runKey(m)
 		if sc.skipped[key] {
 			continue
 		}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { Text } from '@components/base/Text'
 import {
   Table,
@@ -20,7 +20,12 @@ export type DataTableViewProps<Row> = {
   renderRowActions?: (row: Row) => ReactNode
   rowClassName?: (row: Row) => string | undefined
   actionsHeader?: string
+  // Makes the whole row open something. A click on a control inside the row
+  // (a link, button or switch) is left to that control.
+  onRowClick?: (row: Row) => void
 }
+
+const INTERACTIVE = 'a, button, input, select, textarea, [role="switch"]'
 
 export const DataTableView = <Row,>({
   columns,
@@ -29,7 +34,15 @@ export const DataTableView = <Row,>({
   renderRowActions,
   rowClassName,
   actionsHeader = 'Actions',
+  onRowClick,
 }: DataTableViewProps<Row>) => {
+  const handleRowClick = (row: Row, event: MouseEvent<HTMLTableRowElement>) => {
+    if (!onRowClick) return
+    const target = event.target as Element
+    if (target.closest(INTERACTIVE)) return
+    onRowClick(row)
+  }
+
   const renderHeader = () => (
     <TableHeader>
       <TableRow>
@@ -54,7 +67,11 @@ export const DataTableView = <Row,>({
   )
 
   const renderRow = (row: Row, index: number) => (
-    <TableRow key={getRowKey(row, index)} className={rowClassName?.(row)}>
+    <TableRow
+      key={getRowKey(row, index)}
+      className={cn(onRowClick && 'cursor-pointer', rowClassName?.(row))}
+      onClick={onRowClick && ((event) => handleRowClick(row, event))}
+    >
       {columns.map((column) => (
         <TableCell key={column.id} className={cn(columnClassName(column), 'overflow-hidden')}>
           {column.render(row)}

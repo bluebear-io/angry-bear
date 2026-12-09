@@ -11,9 +11,16 @@ export type ProjectsViewProps = {
   now: number
   toggleError: string | undefined
   onToggle: (key: string, skipped: boolean) => void
+  onOpen: (key: string) => void
 }
 
-export const ProjectsView = ({ projects, now, toggleError, onToggle }: ProjectsViewProps) => (
+export const ProjectsView = ({
+  projects,
+  now,
+  toggleError,
+  onToggle,
+  onOpen,
+}: ProjectsViewProps) => (
   <div className="flex flex-col gap-4">
     <PageHeaderView
       title="Projects"
@@ -31,6 +38,7 @@ export const ProjectsView = ({ projects, now, toggleError, onToggle }: ProjectsV
           columns={makeProjectColumns(now, onToggle)}
           rows={rows}
           getRowKey={(row) => row.key}
+          onRowClick={(row) => onOpen(row.key)}
         />
       )}
     </QueryStateView>

@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useGetProjectsQuery, useSetProjectSkippedMutation } from '@api/apiLogic'
 import { errorMessage, toQueryState } from '@shared/utils/queryState'
@@ -7,6 +8,7 @@ import { buildProjectRows } from './utils'
 export const ProjectsController = () => {
   const projects = useGetProjectsQuery()
   const [setSkipped] = useSetProjectSkippedMutation()
+  const navigate = useNavigate()
   // The value each in-flight toggle asked for. A stream refetch can return the
   // old value mid-request, so the page shows this until the request settles.
   const [pending, setPending] = useState<Record<string, boolean>>({})
@@ -50,6 +52,7 @@ export const ProjectsController = () => {
       now={now}
       toggleError={toggleError}
       onToggle={(key, skipped) => void handleToggle(key, skipped)}
+      onOpen={(key) => void navigate({ to: '/projects/$key', params: { key } })}
     />
   )
 }

@@ -31,6 +31,7 @@ export default {
       now={NOW}
       toggleError={undefined}
       onToggle={noop}
+      onOpen={noop}
     />
   ),
   ToggleFailed: (
@@ -39,6 +40,7 @@ export default {
       now={NOW}
       toggleError="disk full"
       onToggle={noop}
+      onOpen={noop}
     />
   ),
   Empty: (
@@ -47,6 +49,7 @@ export default {
       now={NOW}
       toggleError={undefined}
       onToggle={noop}
+      onOpen={noop}
     />
   ),
   Loading: (
@@ -55,6 +58,7 @@ export default {
       now={NOW}
       toggleError={undefined}
       onToggle={noop}
+      onOpen={noop}
     />
   ),
   Error: (
@@ -63,6 +67,7 @@ export default {
       now={NOW}
       toggleError={undefined}
       onToggle={noop}
+      onOpen={noop}
     />
   ),
 }

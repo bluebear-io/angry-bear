@@ -98,6 +98,20 @@ describe('ProjectsController', () => {
     expect(router.state.location.pathname).toBe(`/projects/${encodeURIComponent(key)}`)
   })
 
+  it('opens a project page from anywhere in its row', async () => {
+    const key = 'github.com/acme/widgets'
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json({ data: [project(key, 'acme/widgets')] }))
+    )
+    const router = renderWithProjectPage()
+
+    const row = await screen.findByRole('row', { name: /acme/ })
+    fireEvent.click(within(row).getByText('claude'))
+
+    expect(await screen.findByText(`Project page ${key}`)).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(`/projects/${encodeURIComponent(key)}`)
+  })
+
   it('skips a project from its switch without opening its page', async () => {
     let body: unknown
     server.use(

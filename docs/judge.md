@@ -61,8 +61,9 @@ PostToolUse: angry-bear judge hook claude
   judged once.
 - **Commits are never judged**, only pushes.
 - **The skill map** maps paths to skills. By default it comes from the
-  repository's angry-bear rules: every `Edit` / `Write` rule with a path. A
-  `judge.skill_map` list in `config.json` replaces it.
+  repository's angry-bear rules: every rule with a path and a skill, no
+  command, and a tool of `Edit`, `Write`, `MultiEdit` or `*` (the default of
+  `angry-bear add`). A `judge.skill_map` list in `config.json` replaces it.
 - **Skills** are read from `SKILL.md` files in `judge.skill_dirs` (default: the
   repository's `skill_paths` and `~/.claude/skills`).
 - **Plans and specs** (`judge.plan_paths`, off by default) get the skills of
@@ -71,8 +72,8 @@ PostToolUse: angry-bear judge hook claude
 
 ## Root-only mode
 
-A repository with no skill map (no `judge.skill_map`, no `Edit` / `Write` rule
-with a path, no `plan_skills`) is judged by its instruction files alone. When
+A repository with no skill map (no `judge.skill_map`, no file check rule as
+above, no `plan_skills`) is judged by its instruction files alone. When
 it has a root `AGENTS.md` or `CLAUDE.md`, or picked files, the push starts no
 checker: one parent session judges every changed file still in the push
 against those files, with the same severity rules and output, and no skill
@@ -84,8 +85,10 @@ start message and the run page name them, and a push of only such files is
 allowed. The hook's start message says "root judge only: no files are mapped
 to skills", and the run page shows the root judge wired straight to the
 parent. The estimate is one parent session; the waste guard writes an
-error verdict when that session costs more than five times its estimate. With
-no instruction files either, the push is allowed unjudged.
+error verdict when that session costs more than five times its estimate.
+`angry-bear judge plan` reports the same plan: no checkers, the parent
+estimate, and the skipped files. With no instruction files either, the push
+is allowed unjudged.
 
 ## Models and effort
 

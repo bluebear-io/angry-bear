@@ -117,6 +117,12 @@ func isRegularFile(p string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// isPresent reports whether the commit judge would read p: a regular file
+// inside root once symlinks resolve. Any other state is shown as missing.
+func isPresent(root, p string) bool {
+	return checkPickable(root, p) == nil
+}
+
 func (s *Server) contextDTO(root, key string) (contextDTO, error) {
 	g, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
 	if err != nil {
@@ -124,10 +130,10 @@ func (s *Server) contextDTO(root, key string) (contextDTO, error) {
 	}
 	out := contextDTO{Always: []contextFileDTO{}, Picked: []contextFileDTO{}}
 	for _, name := range alwaysContextFiles {
-		out.Always = append(out.Always, contextFileDTO{Path: name, Present: isRegularFile(filepath.Join(root, name))})
+		out.Always = append(out.Always, contextFileDTO{Path: name, Present: isPresent(root, name)})
 	}
 	for _, p := range engine.ContextPicks(g, key) {
-		out.Picked = append(out.Picked, contextFileDTO{Path: p, Present: isRegularFile(filepath.Join(root, filepath.FromSlash(p)))})
+		out.Picked = append(out.Picked, contextFileDTO{Path: p, Present: isPresent(root, p)})
 	}
 	return out, nil
 }
@@ -183,16 +189,27 @@ func (s *Server) putContext(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	g, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
+	if err != nil {
+		serverError(w, "loading global config", err)
+		return
+	}
+	// A saved pick may have left the checkout since: it stays pickable, shown
+	// as missing, so one gone file does not block every other edit.
+	saved := engine.ContextPicks(g, key)
 	for _, p := range body.Picked {
-		err := checkPickable(root, p)
+		err = engine.ValidateContextPath(p)
+		if err == nil && !slices.Contains(saved, p) {
+			err = checkPickable(root, p)
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
-	s.editMu.Lock()
-	err := engine.SetContextPicks(s.opts.Home, key, body.Picked)
-	s.editMu.Unlock()
+	err = engine.SetContextPicks(s.opts.Home, key, body.Picked)
 	if err != nil {
 		serverError(w, "saving context files", err)
 		return
@@ -217,20 +234,16 @@ type checkSkillDTO struct {
 	Checks      []checkDTO `json:"checks"`
 }
 
-// MachineReason says why checks cannot be saved on this machine, in the
-// words a save there is refused with.
 type checksDTO struct {
-	MachineAvailable bool            `json:"machine_available"`
-	MachineReason    string          `json:"machine_reason,omitempty"`
-	Skills           []checkSkillDTO `json:"skills"`
+	MachineAvailable bool `json:"machine_available"`
+	// MachineReason says why checks cannot be saved on this machine, in the
+	// words a save there is refused with.
+	MachineReason string          `json:"machine_reason,omitempty"`
+	Skills        []checkSkillDTO `json:"skills"`
 }
 
-// checkTools are the rule tools one check writes.
-var checkTools = []string{"Edit", "Write"}
-
-func isCheckRule(rule engine.Rule) bool {
-	return rule.Command == "" && slices.Contains(checkTools, rule.Tool)
-}
+// newCheckTools are the rule tools a check added here writes.
+var newCheckTools = []string{"Edit", "Write"}
 
 func repoRulesDir(root string) string { return filepath.Join(root, ".angry-bear") }
 
@@ -287,7 +300,7 @@ func (s *Server) checksDTO(root, key string) (checksDTO, error) {
 			return checksDTO{}, err
 		}
 		for _, rule := range rules {
-			if !isCheckRule(rule) {
+			if !rule.IsFileCheck() {
 				continue
 			}
 			c := checkDTO{Pattern: rule.Path, Destination: dest}
@@ -354,21 +367,42 @@ func validCheck(w http.ResponseWriter, skill, pattern string) bool {
 	return true
 }
 
-func withoutCheck(rules []engine.Rule, skill, pattern string) ([]engine.Rule, bool) {
+// splitCheck separates the rules of skill's check of pattern from the rest:
+// one check may be several rules, of any tools and agents.
+func splitCheck(rules []engine.Rule, skill, pattern string) ([]engine.Rule, []engine.Rule) {
 	kept := make([]engine.Rule, 0, len(rules))
+	var check []engine.Rule
 	for _, rule := range rules {
-		if isCheckRule(rule) && rule.Skill == skill && rule.Path == pattern {
+		if rule.IsFileCheck() && rule.Skill == skill && rule.Path == pattern {
+			check = append(check, rule)
 			continue
 		}
 		kept = append(kept, rule)
 	}
-	return kept, len(kept) != len(rules)
+	return kept, check
 }
 
-func withCheck(rules []engine.Rule, skill, pattern string) []engine.Rule {
+func newCheck(skill, pattern string) []engine.Rule {
+	out := make([]engine.Rule, 0, len(newCheckTools))
+	for _, tool := range newCheckTools {
+		out = append(out, engine.Rule{Tool: tool, Path: pattern, Skill: skill, Agent: "*"})
+	}
+	return out
+}
+
+// repointed is check moved to pattern, each rule keeping its tool and agent.
+func repointed(check []engine.Rule, pattern string) []engine.Rule {
+	out := make([]engine.Rule, 0, len(check))
+	for _, rule := range check {
+		rule.Path = pattern
+		out = append(out, rule)
+	}
+	return out
+}
+
+func withRules(rules, add []engine.Rule) []engine.Rule {
 	out := slices.Clone(rules)
-	for _, tool := range checkTools {
-		rule := engine.Rule{Tool: tool, Path: pattern, Skill: skill, Agent: "*"}
+	for _, rule := range add {
 		if !slices.Contains(out, rule) {
 			out = append(out, rule)
 		}
@@ -439,28 +473,28 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 			return 0, "", err
 		}
 		if body.Replace == nil {
-			return 0, "", s.writeDestination(p, body.Destination, withCheck(target, body.Skill, body.Pattern))
+			return 0, "", s.writeDestination(p, body.Destination, withRules(target, newCheck(body.Skill, body.Pattern)))
 		}
 		msg = destinationProblem(p, body.Replace.Destination)
 		if msg != "" {
 			return http.StatusBadRequest, msg, nil
 		}
 		if body.Replace.Destination == body.Destination {
-			rest, found := withoutCheck(target, body.Skill, body.Replace.Pattern)
-			if !found {
+			rest, check := splitCheck(target, body.Skill, body.Replace.Pattern)
+			if len(check) == 0 {
 				return http.StatusNotFound, "no such check", nil
 			}
-			return 0, "", s.writeDestination(p, body.Destination, withCheck(rest, body.Skill, body.Pattern))
+			return 0, "", s.writeDestination(p, body.Destination, withRules(rest, repointed(check, body.Pattern)))
 		}
 		old, err := readDestination(p, body.Replace.Destination)
 		if err != nil {
 			return 0, "", err
 		}
-		rest, found := withoutCheck(old, body.Skill, body.Replace.Pattern)
-		if !found {
+		rest, check := splitCheck(old, body.Skill, body.Replace.Pattern)
+		if len(check) == 0 {
 			return http.StatusNotFound, "no such check", nil
 		}
-		err = s.writeDestination(p, body.Destination, withCheck(target, body.Skill, body.Pattern))
+		err = s.writeDestination(p, body.Destination, withRules(target, repointed(check, body.Pattern)))
 		if err != nil {
 			return 0, "", err
 		}
@@ -482,8 +516,8 @@ func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return 0, "", err
 		}
-		rest, found := withoutCheck(rules, body.Skill, body.Pattern)
-		if !found {
+		rest, check := splitCheck(rules, body.Skill, body.Pattern)
+		if len(check) == 0 {
 			return http.StatusNotFound, "no such check", nil
 		}
 		return 0, "", s.writeDestination(p, body.Destination, rest)

@@ -22,6 +22,20 @@ type Rule struct {
 	Agent   string `json:"agent"`
 }
 
+// IsFileCheck reports whether r maps the files under its path to its skill:
+// the rules the commit judge's skill map is built from and the console shows
+// as a skill's checks.
+func (r Rule) IsFileCheck() bool {
+	if r.Command != "" || r.Path == "" || r.Skill == "" {
+		return false
+	}
+	switch r.Tool {
+	case "Edit", "Write", "MultiEdit", "*", "":
+		return true
+	}
+	return false
+}
+
 // Config represents the enforcement configuration file.
 type Config struct {
 	Version int    `json:"version"`

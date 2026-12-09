@@ -224,8 +224,10 @@ Directory names to hide in the TUI tree picker when browsing for file paths. The
 
 Per [project key](#projects), the files the commit judge's parent judge reads
 after the root `AGENTS.md` and `CLAUDE.md`, as clean paths relative to the
-repository root, for example `{"acme/api": ["docs/style.md"]}`. A path that is
-absolute or leaves the root is rejected. Only the machine
+repository root, for example `{"acme/api": ["docs/style.md"]}`. The console
+refuses to save a path that is absolute or leaves the root; one written into
+the file by hand makes the judge refuse every push of that project until it
+is fixed. Only the machine
 `~/.angry-bear/config.json` holds it. In a repository with no skill map these
 files, with the root ones, are all the judge reads: see
 [root-only mode](judge.md#root-only-mode) and

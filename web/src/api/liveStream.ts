@@ -107,7 +107,7 @@ const applyMessage = <N extends StreamMessageName>(
           draft.summary = run.summary
         })
       )
-      dispatch(util.invalidateTags(['Runs', 'Anger']))
+      dispatch(util.invalidateTags(['Runs', 'Anger', { type: 'CheckerReview', id: run.id }]))
       return
     }
     case 'run_event': {
@@ -117,7 +117,15 @@ const applyMessage = <N extends StreamMessageName>(
           draft.events.push(event)
         })
       )
-      dispatch(util.invalidateTags(['Runs', 'Anger']))
+      // An open checker review changes only with what the checkers find.
+      const reviewChanged = event.type === 'finding' || event.type === 'verdict'
+      dispatch(
+        util.invalidateTags([
+          'Runs',
+          'Anger',
+          ...(reviewChanged ? [{ type: 'CheckerReview' as const, id: runId }] : []),
+        ])
+      )
       return
     }
     case 'anger': {

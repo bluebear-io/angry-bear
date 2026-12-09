@@ -8,6 +8,8 @@ import type {
   Anger,
   ApiResponse,
   AngerEvent,
+  CheckerReview,
+  CheckerReviewArg,
   DeleteRuleArg,
   DetectedProject,
   FilterArg,
@@ -97,6 +99,10 @@ export const apiBase = createApi({
     getJudgeRun: build.query<Run, string>({
       query: (id) => `/judge/runs/${encodeURIComponent(id)}`,
       transformResponse: (response: ApiResponse<Run>) => response.data,
+    }),
+    getJudgeCheckerReview: build.query<CheckerReview, CheckerReviewArg>({
+      query: ({ runId, index }) => `/judge/runs/${encodeURIComponent(runId)}/checkers/${index}`,
+      transformResponse: (response: ApiResponse<CheckerReview>) => response.data,
     }),
     getAnger: build.query<Anger, Omit<FilterArg, 'range'>>({
       query: (filter) => withFilter('/anger', filter),

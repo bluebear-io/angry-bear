@@ -1,3 +1,4 @@
+import { Button } from '@components/base/Button'
 import { Text } from '@components/base/Text'
 import { cn } from '@shared/utils/cn'
 import { SpeechBubbleView } from './SpeechBubbleView'
@@ -19,6 +20,8 @@ export type CheckerNodeViewProps = {
   checker: CheckerState
   // The checkers' model, when the run recorded it.
   model: string | undefined
+  // Opens the checker's review; the card is not clickable without it.
+  onOpen?: () => void
 }
 
 const tagText = (checker: CheckerState, tone: Tone): string => {
@@ -67,7 +70,7 @@ const tagClass = (checker: CheckerState, tone: Tone): string => {
   }
 }
 
-export const CheckerNodeView = ({ checker, model }: CheckerNodeViewProps) => {
+export const CheckerNodeView = ({ checker, model, onOpen }: CheckerNodeViewProps) => {
   const tone = checkerTone(checker)
 
   const renderHeader = () => (
@@ -162,11 +165,20 @@ export const CheckerNodeView = ({ checker, model }: CheckerNodeViewProps) => {
         aria-label={checker.name}
         data-status={checker.status}
         className={cn(
-          'bg-card flex min-h-33 flex-col gap-2 rounded-xl border-2 p-3',
+          'bg-card relative flex min-h-33 flex-col gap-2 rounded-xl border-2 p-3',
           nodeBorderClass(checker.status, tone),
-          checker.status === 'running' && 'motion-safe:animate-flow-pulse'
+          checker.status === 'running' && 'motion-safe:animate-flow-pulse',
+          onOpen && 'has-[>button:hover]:bg-hover'
         )}
       >
+        {onOpen && (
+          <Button
+            variant="ghost"
+            aria-label={`Review ${checker.name}`}
+            onClick={onOpen}
+            className="absolute inset-0 h-auto rounded-xl bg-transparent p-0 hover:bg-transparent dark:hover:bg-transparent"
+          />
+        )}
         {renderHeader()}
         {renderStats()}
         <ul aria-label={`${checker.name} files`} className="flex flex-col gap-1">

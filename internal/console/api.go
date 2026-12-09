@@ -45,6 +45,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/judge/runs", s.getRuns)
 	mux.HandleFunc("GET /api/judge/runs/{id}", s.getRun)
+	mux.HandleFunc("GET /api/judge/runs/{id}/checkers/{n}", s.getCheckerReview)
 	mux.HandleFunc("GET /api/anger", s.getAnger)
 	mux.HandleFunc("GET /api/stream", s.stream)
 }
@@ -681,24 +682,34 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request) {
 	writeData(w, runs)
 }
 
-func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+// readRequestedRun reads the run the request's id names, writing the error
+// response when it cannot.
+func (s *Server) readRequestedRun(w http.ResponseWriter, r *http.Request) (string, judge.RunMeta, []judge.RunEvent, bool) {
 	id := r.PathValue("id")
 	if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
 		writeError(w, http.StatusBadRequest, "invalid run id")
-		return
+		return "", judge.RunMeta{}, nil, false
 	}
 	dir, err := s.runsDir()
 	if err != nil {
 		serverError(w, "resolving judge runs dir", err)
-		return
+		return "", judge.RunMeta{}, nil, false
 	}
 	meta, evs, err := judge.ReadRun(dir, id)
 	if isNotExist(err) {
 		writeError(w, http.StatusNotFound, "no such run")
-		return
+		return "", judge.RunMeta{}, nil, false
 	}
 	if err != nil {
 		serverError(w, "reading judge run", err)
+		return "", judge.RunMeta{}, nil, false
+	}
+	return dir, meta, evs, true
+}
+
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+	_, meta, evs, ok := s.readRequestedRun(w, r)
+	if !ok {
 		return
 	}
 	sc, err := s.newScope(filter{})
@@ -711,6 +722,28 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs),
 		"project": key, "project_name": sc.runName(key),
 	})
+}
+
+func (s *Server) getCheckerReview(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid checker index")
+		return
+	}
+	dir, meta, evs, ok := s.readRequestedRun(w, r)
+	if !ok {
+		return
+	}
+	if n < 0 || n >= len(meta.Checkers) {
+		writeError(w, http.StatusNotFound, "no such checker")
+		return
+	}
+	review, err := judge.ReviewChecker(dir, meta, evs, n)
+	if err != nil {
+		serverError(w, "reviewing judge checker", err)
+		return
+	}
+	writeData(w, review)
 }
 
 type angerDTO struct {

@@ -111,6 +111,8 @@ type RawChecker = {
   plans?: string[]
   diff_file?: string
   delta_file?: string
+  // The run's own copy of the patch, in its run dir; absent in older runs.
+  patch?: string
 }
 
 type RawRunMeta = {
@@ -199,6 +201,51 @@ type RawRun = {
   project_name: string
 }
 
+type RawReviewComment = {
+  line?: number
+  severity?: string
+  // Whether the finding refuses the push.
+  blocks: boolean
+  // A checker's own finding line has only its summary, sent as the rule.
+  rule: string
+  why?: string
+  evidence?: string
+}
+
+type RawReviewLine = {
+  kind: 'context' | 'added' | 'removed'
+  // Line numbers in the old and the new file; absent where the line has none.
+  old?: number
+  new?: number
+  text: string
+  comments?: RawReviewComment[]
+}
+
+type RawReviewFile = {
+  path: string
+  old_path?: string
+  change?: 'modified' | 'added' | 'deleted' | 'renamed'
+  status: 'fail' | 'warn' | 'pass'
+  findings: number
+  // The distinct rules its findings name.
+  rules: string[]
+  // Findings with no line, or a line outside the diff.
+  comments: RawReviewComment[]
+  hunks: { header: string; lines: RawReviewLine[] }[]
+}
+
+// One checker of a run, file by file: what it was given and what it found.
+type RawCheckerReview = {
+  index: number
+  skill: string
+  aspect: string
+  // The aspect text the checker judged against, as the run recorded it.
+  rule: string
+  // False for runs recorded before the judge kept each checker's patch.
+  diff_kept: boolean
+  files: RawReviewFile[]
+}
+
 type RawAnger = {
   score: number
   level: AngerLevel
@@ -225,6 +272,11 @@ export type RunSummary = DeepCamelCase<RawRunSummary>
 export type RunListItem = DeepCamelCase<RawRunListItem>
 export type Run = DeepCamelCase<RawRun>
 export type Anger = DeepCamelCase<RawAnger>
+export type CheckerReview = DeepCamelCase<RawCheckerReview>
+export type ReviewFile = DeepCamelCase<RawReviewFile>
+export type ReviewComment = DeepCamelCase<RawReviewComment>
+export type ReviewLine = DeepCamelCase<RawReviewLine>
+export type CheckerReviewArg = { runId: string; index: number }
 
 // An empty list selects everything.
 export type FilterArg = { projects: string[]; agents: string[]; range: TimeRange }

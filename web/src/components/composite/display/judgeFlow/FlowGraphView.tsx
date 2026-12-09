@@ -15,6 +15,8 @@ export type FlowGraphViewProps = {
   summary: RunSummary
   checkerModel: string | undefined
   parentModel: string | undefined
+  // Opens a checker's review by its index.
+  onOpenChecker?: (index: number) => void
 }
 
 const verdictTone = (summary: RunSummary): Tone => {
@@ -29,6 +31,7 @@ export const FlowGraphView = ({
   summary,
   checkerModel,
   parentModel,
+  onOpenChecker,
 }: FlowGraphViewProps) => {
   const { ref, layout } = useFlowLayout(state.checkers.length)
   const wires = layout
@@ -77,7 +80,11 @@ export const FlowGraphView = ({
           >
             {state.checkers.map((checker) => (
               <li key={checker.index}>
-                <CheckerNodeView checker={checker} model={checkerModel} />
+                <CheckerNodeView
+                  checker={checker}
+                  model={checkerModel}
+                  onOpen={onOpenChecker && (() => onOpenChecker(checker.index))}
+                />
               </li>
             ))}
           </ol>

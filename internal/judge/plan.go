@@ -27,6 +27,10 @@ type Checker struct {
 	Plans     []string `json:"plans,omitempty"`
 	DiffFile  string   `json:"diff_file,omitempty"`
 	DeltaFile string   `json:"delta_file,omitempty"`
+	// Patch is the run's own copy of DiffFile, a file name in the run dir:
+	// the state dir's patches are rewritten by the next push. Empty in runs
+	// recorded before the judge kept them.
+	Patch string `json:"patch,omitempty"`
 }
 
 // MergedAspect is one aspect holding all of a skill's aspects.

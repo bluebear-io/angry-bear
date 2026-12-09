@@ -226,7 +226,7 @@ angry-bear    # launches the TUI
 
 ## Web console
 
-`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Stop it with Ctrl-C.
+`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Click a checker on a run's page to review it like a pull request: each file it was given, its diff, and the findings under the lines they name. Stop it with Ctrl-C.
 
 angry-bear detects every repository where its hooks have run (Claude Code, Cursor), so there is no project to configure.
 

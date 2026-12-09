@@ -171,7 +171,7 @@ export const nodeBorderClass = (status: FlowStatus, tone: Tone): string => {
   }
 }
 
-const toneBorderClass = (tone: Tone): string => {
+export const toneBorderClass = (tone: Tone): string => {
   switch (tone) {
     case 'block':
     case 'failed':

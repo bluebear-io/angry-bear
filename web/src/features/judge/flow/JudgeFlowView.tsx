@@ -14,6 +14,7 @@ export type JudgeFlowViewProps = {
   run: QueryState<JudgeFlowData>
   // Undefined until the run loads.
   elapsedSeconds: number | undefined
+  onOpenChecker: (index: number) => void
 }
 
 const STATUS_CLASS: Record<RunStatus['tone'], string> = {
@@ -23,7 +24,7 @@ const STATUS_CLASS: Record<RunStatus['tone'], string> = {
   warned: 'bg-severity-medium-deep text-severity-medium-soft',
 }
 
-export const JudgeFlowView = ({ run, elapsedSeconds }: JudgeFlowViewProps) => {
+export const JudgeFlowView = ({ run, elapsedSeconds, onOpenChecker }: JudgeFlowViewProps) => {
   const renderStat = (label: string, value: string, divided: boolean) => (
     <div className={cn('flex flex-col items-end px-3', divided && 'border-r')}>
       <Text as="span" variant="caption">
@@ -92,6 +93,7 @@ export const JudgeFlowView = ({ run, elapsedSeconds }: JudgeFlowViewProps) => {
             summary={data.summary}
             checkerModel={data.meta.checkerModel}
             parentModel={data.meta.parentModel}
+            onOpenChecker={onOpenChecker}
           />
         </div>
         <div className="min-w-0 flex-[1_1_300px]">

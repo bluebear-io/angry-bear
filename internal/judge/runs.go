@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -91,14 +92,18 @@ type Recorder struct {
 }
 
 // NewRecorder creates the run directory under dir (the runs directory),
-// writes run.json and prunes old runs.
+// keeps each checker's patch in it, writes run.json and prunes old runs.
 func NewRecorder(dir string, meta RunMeta, store *Store) *Recorder {
 	r := &Recorder{store: store}
 	runDir := filepath.Join(dir, meta.ID)
 	r.path = filepath.Join(runDir, "events.jsonl")
-	data, err := json.Marshal(meta)
+	err := os.MkdirAll(runDir, 0o755)
 	if err == nil {
-		err = os.MkdirAll(runDir, 0o755)
+		meta.Checkers = r.keepPatches(runDir, meta.Checkers)
+	}
+	var data []byte
+	if err == nil {
+		data, err = json.Marshal(meta)
 	}
 	if err == nil {
 		err = os.WriteFile(filepath.Join(runDir, "run.json"), data, 0o644)
@@ -112,6 +117,30 @@ func NewRecorder(dir string, meta RunMeta, store *Store) *Recorder {
 		r.logErr("pruning runs", err)
 	}
 	return r
+}
+
+// keepPatches copies each checker's patch into runDir and returns the
+// checkers naming their copy. A patch that cannot be copied is logged and
+// the run shows that checker without its diff.
+func (r *Recorder) keepPatches(runDir string, checkers []Checker) []Checker {
+	kept := slices.Clone(checkers)
+	for i := range kept {
+		c := &kept[i]
+		if c.DiffFile == "" {
+			continue
+		}
+		name := fmt.Sprintf("checker-%d.patch", i)
+		data, err := os.ReadFile(c.DiffFile)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(runDir, name), data, 0o644)
+		}
+		if err != nil {
+			r.logErr("keeping checker patch", err)
+			continue
+		}
+		c.Patch = name
+	}
+	return kept
 }
 
 func (r *Recorder) logErr(what string, err error) {

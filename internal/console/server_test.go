@@ -17,6 +17,7 @@ import (
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
+	"github.com/bluebear-io/angry-bear/internal/judge"
 	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
@@ -1068,5 +1069,54 @@ func TestMachineConfigReadFromConsoleHome(t *testing.T) {
 	}
 	if len(got.Data) != 1 || !got.Data[0].Skipped {
 		t.Errorf("projects got %+v, want %s skipped by the console home's config", got.Data, key)
+	}
+}
+
+func TestCheckerReview(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	runDir := filepath.Join(mustRunsDir(t, s), "rev")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	patch := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,1 +1,2 @@\n" +
+		"     1 |  package a\n     2 | +var _ = f()\n"
+	if err := os.WriteFile(filepath.Join(runDir, "checker-0.patch"), []byte(patch), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := json.Marshal(judge.RunMeta{ID: "rev", Top: testTop, Started: summaryStart, Checkers: []judge.Checker{
+		{Skill: "errors", Aspect: judge.Aspect{Name: "errors", Text: "Never drop an error."}, Files: []judge.File{{Path: "a.go"}}, Patch: "checker-0.patch"},
+	}})
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx := 0
+	ev, _ := json.Marshal(judge.RunEvent{Type: judge.EventFinding, CheckerIndex: &idx, File: "a.go", Line: 2, Severity: "block", Summary: "error dropped"})
+	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), append(ev, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := do(t, s, "GET", "/api/judge/runs/rev/checkers/0", "", nil)
+	var got struct {
+		Data judge.CheckerReview `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	r := got.Data
+	if rec.Code != http.StatusOK || !r.DiffKept || r.Rule != "Never drop an error." || len(r.Files) != 1 {
+		t.Fatalf("review = %d %+v", rec.Code, r)
+	}
+	if line := r.Files[0].Hunks[0].Lines[1]; len(line.Comments) != 1 || line.Comments[0].Rule != "error dropped" {
+		t.Errorf("the finding sits under line 2: %+v", line)
+	}
+	for path, want := range map[string]int{
+		"/api/judge/runs/rev/checkers/1":     http.StatusNotFound,
+		"/api/judge/runs/rev/checkers/x":     http.StatusBadRequest,
+		"/api/judge/runs/nope/checkers/0":    http.StatusNotFound,
+		"/api/judge/runs/..%2F../checkers/0": http.StatusBadRequest,
+	} {
+		if rec := do(t, s, "GET", path, "", nil); rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
 	}
 }

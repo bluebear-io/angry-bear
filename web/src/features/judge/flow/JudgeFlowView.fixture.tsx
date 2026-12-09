@@ -29,7 +29,7 @@ const ready = (events: RunEvent[], summary: RunSummary) => ({
 
 const page = (events: RunEvent[], summary: RunSummary, elapsed: number) => (
   <FixtureRouter>
-    <JudgeFlowView run={ready(events, summary)} elapsedSeconds={elapsed} />
+    <JudgeFlowView run={ready(events, summary)} elapsedSeconds={elapsed} onOpenChecker={() => {}} />
   </FixtureRouter>
 )
 
@@ -42,12 +42,20 @@ export default {
   Error: page(ERROR_VERDICT_EVENTS, ERROR_SUMMARY, 19),
   Loading: (
     <FixtureRouter>
-      <JudgeFlowView run={{ kind: 'loading' }} elapsedSeconds={undefined} />
+      <JudgeFlowView
+        run={{ kind: 'loading' }}
+        elapsedSeconds={undefined}
+        onOpenChecker={() => {}}
+      />
     </FixtureRouter>
   ),
   NotFound: (
     <FixtureRouter>
-      <JudgeFlowView run={{ kind: 'error', message: 'no such run' }} elapsedSeconds={undefined} />
+      <JudgeFlowView
+        run={{ kind: 'error', message: 'no such run' }}
+        elapsedSeconds={undefined}
+        onOpenChecker={() => {}}
+      />
     </FixtureRouter>
   ),
 }

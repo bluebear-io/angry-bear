@@ -135,6 +135,12 @@ All state lives in `judge.state_dir` (default `~/.angry-bear/judge/`): the
 log (`judge.log`, JSON lines with each session's cost), jobs, locks, verdicts,
 diffs, and the per-branch and per-session records.
 
+Each run is recorded under `runs/<id>/`: `run.json` (the plan), `events.jsonl`
+(what each session did) and `checker-<n>.patch`, a copy of the numbered diff
+checker `n` read. The state dir's own diffs are rewritten by the next push, so
+the console reviews a checker's files from the run's copy. The last 50 runs are
+kept.
+
 ## Agent boundary
 
 The judge core (`internal/judge`) is agent-agnostic. It sees a normalized hook

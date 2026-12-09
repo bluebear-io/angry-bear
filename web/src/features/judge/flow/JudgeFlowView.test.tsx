@@ -29,6 +29,7 @@ describe('judge run page', () => {
             },
           }}
           elapsedSeconds={75}
+          onOpenChecker={() => {}}
         />
       </FixtureRouter>
     )

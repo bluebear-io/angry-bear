@@ -1,0 +1,201 @@
+package judge
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const reviewDiff = `diff --git a/config.go b/config.go
+new file mode 100644
+--- /dev/null
++++ b/config.go
+@@ -0,0 +1,4 @@
++package main
++func Load(path string) Config {
++	data, _ := os.ReadFile(path)
++}
+diff --git a/util.go b/util.go
+new file mode 100644
+--- /dev/null
++++ b/util.go
+@@ -0,0 +1,1 @@
++package main
+`
+
+const (
+	ruleIgnored = "Never ignore a returned error: assign it and handle it."
+	ruleWrap    = "Wrap every returned error with context."
+)
+
+// writeReviewRun records a run of one errors checker over config.go and
+// util.go, its numbered patch kept in the run dir.
+func writeReviewRun(t *testing.T, events ...RunEvent) (string, RunMeta) {
+	t.Helper()
+	dir := t.TempDir()
+	patch := filepath.Join(t.TempDir(), "change-k-0.patch")
+	if err := os.WriteFile(patch, []byte(NumberedDiff(reviewDiff)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta := RunMeta{ID: "r", Started: time.Now(), Checkers: []Checker{{
+		Skill: "errors", Aspect: Aspect{Name: "errors", Text: ruleIgnored + "\n" + ruleWrap},
+		Files: []File{{Path: "config.go"}, {Path: "util.go"}}, DiffFile: patch,
+	}}}
+	rec := NewRecorder(dir, meta, NewStore(t.TempDir()))
+	for _, e := range events {
+		rec.Emit(e)
+	}
+	meta, _, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, meta
+}
+
+func checkerIndex(i int) *int { return &i }
+
+func fileOf(t *testing.T, r CheckerReview, path string) ReviewFile {
+	t.Helper()
+	for _, f := range r.Files {
+		if f.Path == path {
+			return f
+		}
+	}
+	t.Fatalf("no file %s in %+v", path, r.Files)
+	return ReviewFile{}
+}
+
+func TestReviewJoinsVerdictViolationsToDiffLines(t *testing.T) {
+	verdict := &Verdict{Verdict: "fail", Violations: []Violation{
+		{File: "config.go", Line: 3, Skill: "errors", Rule: ruleIgnored, Why: "dropped", Evidence: "data, _ :=", Severity: SeverityBlock},
+		{File: "config.go", Line: 40, Skill: "errors", Rule: ruleWrap, Why: "no wrap", Evidence: "Load", Severity: SeverityBlock},
+		{File: "config.go", Skill: "other-skill", Rule: "not this checker's", Why: "x", Evidence: "y"},
+	}}
+	dir, meta := writeReviewRun(t,
+		// The verdict wins over the checker's own finding lines.
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "util.go", Line: 1, Severity: SeverityBlock, Summary: "dropped by the parent"},
+		RunEvent{Type: EventVerdict, Verdict: verdict},
+	)
+	_, evs, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReviewChecker(dir, meta, evs, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.DiffKept || r.Rule != ruleIgnored+"\n"+ruleWrap || r.Skill != "errors" {
+		t.Errorf("review header: %+v", r)
+	}
+	cfg := fileOf(t, r, "config.go")
+	if cfg.Status != FileFail || cfg.Findings != 2 {
+		t.Errorf("config.go status %s with %d findings, want fail with 2", cfg.Status, cfg.Findings)
+	}
+	if len(cfg.Rules) != 2 || cfg.Rules[0] != ruleIgnored || cfg.Rules[1] != ruleWrap {
+		t.Errorf("config.go violates %v", cfg.Rules)
+	}
+	line3 := cfg.Hunks[0].Lines[2]
+	if line3.New != 3 || len(line3.Comments) != 1 || line3.Comments[0].Why != "dropped" || !line3.Comments[0].Blocks {
+		t.Errorf("the finding on line 3 sits under line 3: %+v", line3)
+	}
+	if len(cfg.Comments) != 1 || cfg.Comments[0].Line != 40 {
+		t.Errorf("a finding outside the diff is a file comment: %+v", cfg.Comments)
+	}
+	util := fileOf(t, r, "util.go")
+	if util.Status != FilePass || util.Findings != 0 || len(util.Hunks) != 1 {
+		t.Errorf("util.go passes with its diff: %+v", util)
+	}
+}
+
+func TestReviewFallsBackToFindingEvents(t *testing.T) {
+	dir, meta := writeReviewRun(t,
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "util.go", Line: 1, Severity: SeverityWarn, Summary: "package comment missing"},
+	)
+	_, evs, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReviewChecker(dir, meta, evs, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	util := fileOf(t, r, "util.go")
+	if util.Status != FileWarn || len(util.Rules) != 1 || util.Rules[0] != "package comment missing" {
+		t.Errorf("a warning finding makes the file warn: %+v", util)
+	}
+	if got := util.Hunks[0].Lines[0].Comments; len(got) != 1 || got[0].Blocks {
+		t.Errorf("the warning sits under line 1: %+v", got)
+	}
+	if fileOf(t, r, "config.go").Status != FilePass {
+		t.Error("config.go has no findings")
+	}
+}
+
+func TestReviewOfARunWithoutItsPatch(t *testing.T) {
+	dir, meta := writeReviewRun(t,
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "config.go", Line: 3, Severity: SeverityBlock, Summary: "error dropped"},
+	)
+	// Runs recorded before the judge kept patches name none.
+	meta.Checkers[0].Patch = ""
+	_, evs, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReviewChecker(dir, meta, evs, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := fileOf(t, r, "config.go")
+	if r.DiffKept || len(cfg.Hunks) != 0 || len(cfg.Comments) != 1 || cfg.Status != FileFail {
+		t.Errorf("without the patch, findings are file comments: %+v", r)
+	}
+}
+
+func TestReviewRejectsAPatchOutsideTheRun(t *testing.T) {
+	dir, meta := writeReviewRun(t)
+	meta.Checkers[0].Patch = "../../etc/passwd"
+	if _, err := ReviewChecker(dir, meta, nil, 0); err == nil {
+		t.Error("a patch path outside the run dir is refused")
+	}
+}
+
+func TestRunJobKeepsCheckerPatches(t *testing.T) {
+	j, st := newJob(t, 2)
+	for i := range j.Checkers {
+		f := filepath.Join(st.Dir, "change-k-"+string(rune('0'+i))+".patch")
+		if err := os.WriteFile(f, []byte("patch "+string(rune('0'+i))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		j.Checkers[i].DiffFile = f
+	}
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
+	}}, st)
+	// The state dir's patches are reused by the next push.
+	for _, c := range j.Checkers {
+		if err := os.Remove(c.DiffFile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs := filepath.Join(st.Dir, "runs")
+	data, err := os.ReadFile(filepath.Join(runs, j.RunID, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta RunMeta
+	if err := json.Unmarshal(data, &meta); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range meta.Checkers {
+		got, err := os.ReadFile(filepath.Join(runs, j.RunID, c.Patch))
+		if err != nil || string(got) != "patch "+string(rune('0'+i)) {
+			t.Errorf("checker %d keeps its patch as %q: %q %v", i, c.Patch, got, err)
+		}
+	}
+	if j.Checkers[0].Patch != "" {
+		t.Error("recording leaves the job's checkers alone")
+	}
+}

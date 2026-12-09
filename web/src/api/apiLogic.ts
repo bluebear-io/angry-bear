@@ -52,6 +52,7 @@ export const apiLogic = apiBase.enhanceEndpoints({
     'Events',
     'Runs',
     'RunDetail',
+    'CheckerReview',
     'Anger',
     'Skills',
     'Rules',
@@ -98,6 +99,12 @@ export const apiLogic = apiBase.enhanceEndpoints({
     getSettings: { providesTags: ['Settings'] },
     getJudgeRuns: { providesTags: ['Runs'] },
     getJudgeRun: { providesTags: (_result, _error, id) => [{ type: 'RunDetail', id }] },
+    getJudgeCheckerReview: {
+      providesTags: (_result, _error, { runId }) => [
+        { type: 'RunDetail', id: runId },
+        { type: 'CheckerReview', id: runId },
+      ],
+    },
     getAnger: {
       providesTags: ['Anger'],
       // Logged here, once per request, rather than by each bear that reads the query.
@@ -183,5 +190,6 @@ export const {
   useUpdateSettingsMutation,
   useGetJudgeRunsQuery,
   useGetJudgeRunQuery,
+  useGetJudgeCheckerReviewQuery,
   useGetAngerQuery,
 } = apiLogic

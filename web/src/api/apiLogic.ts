@@ -62,25 +62,32 @@ export const apiLogic = apiBase.enhanceEndpoints({
     getAgents: { providesTags: ['Agents'] },
     // Skipping a project hides its data from every filtered view.
     setProjectSkipped: {
-      invalidatesTags: ['Projects', 'Skills', 'Rules', 'Settings', 'Events', 'Runs', 'Anger'],
+      invalidatesTags: (_result, error) =>
+        error ? [] : ['Projects', 'Skills', 'Rules', 'Settings', 'Events', 'Runs', 'Anger'],
       onQueryStarted: async ({ key, skipped }, { dispatch, getState, queryFulfilled }) => {
-        const { util } = apiBase
-        const args = util.selectCachedArgsForQuery(
-          getState() as Parameters<typeof util.selectCachedArgsForQuery>[0],
-          'getProjects'
-        )
-        const patches = args.map((arg) =>
+        const { util, endpoints } = apiBase
+        const state = getState() as Parameters<typeof util.selectCachedArgsForQuery>[0]
+        const setSkipped = (arg: void, value: boolean) =>
           dispatch(
             util.updateQueryData('getProjects', arg, (draft) => {
               const project = draft.find((candidate) => candidate.key === key)
-              if (project) project.skipped = skipped
+              if (project) project.skipped = value
             })
           )
-        )
+        // Restored by key, not by patch inverse: a refetch may have reordered the list.
+        const previous = util.selectCachedArgsForQuery(state, 'getProjects').map((arg) => ({
+          arg,
+          skipped: endpoints.getProjects
+            .select(arg)(state)
+            .data?.find((project) => project.key === key)?.skipped,
+        }))
+        for (const { arg } of previous) setSkipped(arg, skipped)
         try {
           await queryFulfilled
         } catch (error) {
-          for (const patch of patches) patch.undo()
+          for (const entry of previous) {
+            if (entry.skipped !== undefined) setSkipped(entry.arg, entry.skipped)
+          }
           logger.error('Failed to change whether a project is skipped', error)
         }
       },

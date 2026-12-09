@@ -64,6 +64,7 @@ export const makeProjectColumns = (
       <Switch
         aria-label={`Run angry-bear in ${row.name}`}
         checked={!row.skipped}
+        disabled={row.pending}
         onCheckedChange={(checked) => onToggle(row.key, !checked)}
       />
     ),

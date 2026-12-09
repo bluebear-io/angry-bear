@@ -5,4 +5,6 @@ export type ProjectRow = {
   agents: string[]
   skillCount: number
   skipped: boolean
+  // A skip change for this project is in flight.
+  pending?: boolean
 }

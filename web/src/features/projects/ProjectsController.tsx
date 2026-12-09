@@ -6,27 +6,50 @@ import { buildProjectRows } from './utils'
 
 export const ProjectsController = () => {
   const projects = useGetProjectsQuery()
-  const [setSkipped, change] = useSetProjectSkippedMutation()
+  const [setSkipped] = useSetProjectSkippedMutation()
+  // The value each in-flight toggle asked for. A stream refetch can return the
+  // old value mid-request, so the page shows this until the request settles.
+  const [pending, setPending] = useState<Record<string, boolean>>({})
+  const [toggleError, setToggleError] = useState<string>()
 
   // Relative times are measured from the moment the list last changed.
   const [now, setNow] = useState(Date.now)
   useEffect(() => setNow(Date.now()), [projects.data])
 
   const state = useMemo(
-    () => toQueryState(projects.data && buildProjectRows(projects.data), [projects.error]),
-    [projects.data, projects.error]
+    () =>
+      toQueryState(
+        projects.data &&
+          buildProjectRows(projects.data).map((row) => ({
+            ...row,
+            skipped: pending[row.key] ?? row.skipped,
+            pending: row.key in pending,
+          })),
+        [projects.error]
+      ),
+    [projects.data, projects.error, pending]
   )
 
-  const handleToggle = (key: string, skipped: boolean) => {
-    void setSkipped({ key, skipped })
+  const handleToggle = async (key: string, skipped: boolean) => {
+    setToggleError(undefined)
+    setPending((current) => ({ ...current, [key]: skipped }))
+    try {
+      await setSkipped({ key, skipped }).unwrap()
+    } catch (error) {
+      setToggleError(errorMessage(error))
+    } finally {
+      setPending((current) =>
+        Object.fromEntries(Object.entries(current).filter(([k]) => k !== key))
+      )
+    }
   }
 
   return (
     <ProjectsView
       projects={state}
       now={now}
-      toggleError={change.isError ? errorMessage(change.error) : undefined}
-      onToggle={handleToggle}
+      toggleError={toggleError}
+      onToggle={(key, skipped) => void handleToggle(key, skipped)}
     />
   )
 }

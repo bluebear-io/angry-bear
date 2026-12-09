@@ -28,11 +28,18 @@ type Project struct {
 	Roots []string `json:"roots"`
 	// LastHook is the time of the latest hook per agent.
 	LastHook map[string]time.Time `json:"last_hook"`
+	// RootHook is the time of the latest hook per root.
+	RootHook map[string]time.Time `json:"root_hook,omitempty"`
 }
 
 // KeyOf returns the remote slug of root, or its cleaned path without a remote.
 func KeyOf(root string) string {
-	identity := engine.ResolveRepoIdentity(root)
+	return KeyFrom(root, engine.ResolveRepoIdentity(root))
+}
+
+// KeyFrom is KeyOf for a root whose identity is already resolved (nil when it
+// has no remote).
+func KeyFrom(root string, identity *engine.RepoIdentity) string {
 	if identity != nil {
 		return identity.Slug
 	}
@@ -60,9 +67,15 @@ func ConfigDir(home, key string) (string, bool) {
 	return dirOf(home, key), true
 }
 
-// Record notes that agent ran a hook in root at the given time.
-func Record(home, root, agent string, at time.Time) error {
-	key := KeyOf(root)
+// refreshEvery is how stale a recorded hook time may get before a hook
+// rewrites it. Every rewrite wakes the console, so a hook on every tool call
+// must not write; the console's live window is far longer.
+const refreshEvery = time.Minute
+
+// Record notes that agent ran a hook in root, a checkout of the project key,
+// at the given time. It writes only when something worth showing changed: a
+// new root, a root that no longer exists, or a hook time over a minute stale.
+func Record(home, key, root, agent string, at time.Time) error {
 	dir := dirOf(home, key)
 	path := filepath.Join(dir, FileName)
 
@@ -75,14 +88,9 @@ func Record(home, root, agent string, at time.Time) error {
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
-
-	if !slices.Contains(p.Roots, root) {
-		p.Roots = append(p.Roots, root)
+	if !update(&p, root, agent, at) {
+		return nil
 	}
-	if p.LastHook == nil {
-		p.LastHook = map[string]time.Time{}
-	}
-	p.LastHook[agent] = at
 
 	out, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
@@ -97,7 +105,8 @@ func Record(home, root, agent string, at time.Time) error {
 		return fmt.Errorf("creating temp file in %s: %w", dir, err)
 	}
 	_, err = tmp.Write(append(out, '\n'))
-	if closeErr := tmp.Close(); err == nil {
+	closeErr := tmp.Close()
+	if err == nil {
 		err = closeErr
 	}
 	if err != nil {
@@ -109,6 +118,45 @@ func Record(home, root, agent string, at time.Time) error {
 		return fmt.Errorf("replacing %s: %w", path, err)
 	}
 	return nil
+}
+
+// update applies one hook to p and reports whether p changed enough to write.
+func update(p *Project, root, agent string, at time.Time) bool {
+	changed := false
+	kept := p.Roots[:0]
+	for _, r := range p.Roots {
+		if r == root || isDir(r) {
+			kept = append(kept, r)
+			continue
+		}
+		delete(p.RootHook, r)
+		changed = true
+	}
+	p.Roots = kept
+	if !slices.Contains(p.Roots, root) {
+		p.Roots = append(p.Roots, root)
+		changed = true
+	}
+	if p.LastHook == nil {
+		p.LastHook = map[string]time.Time{}
+	}
+	if p.RootHook == nil {
+		p.RootHook = map[string]time.Time{}
+	}
+	if at.Sub(p.LastHook[agent]) >= refreshEvery {
+		p.LastHook[agent] = at
+		changed = true
+	}
+	if at.Sub(p.RootHook[root]) >= refreshEvery {
+		p.RootHook[root] = at
+		changed = true
+	}
+	return changed
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func nameOf(key string) string {
@@ -143,13 +191,19 @@ func List(home string) ([]Project, error) {
 	return out, nil
 }
 
-// ExistingRoot returns the first root of p that is an existing directory.
+// ExistingRoot returns the existing root of p that ran the latest hook. Roots
+// recorded without a hook time rank below the others, in recorded order.
 func ExistingRoot(p Project) (string, bool) {
+	best := ""
+	var bestAt time.Time
 	for _, root := range p.Roots {
-		info, err := os.Stat(root)
-		if err == nil && info.IsDir() {
-			return root, true
+		if !isDir(root) {
+			continue
+		}
+		at := p.RootHook[root]
+		if best == "" || at.After(bestAt) {
+			best, bestAt = root, at
 		}
 	}
-	return "", false
+	return best, best != ""
 }

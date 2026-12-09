@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2366,5 +2367,46 @@ func TestHookNoRemoteSkip(t *testing.T) {
 	}
 	if _, ok := recordedProject(t, key); ok {
 		t.Errorf("got a recorded project for skipped %s, want none", key)
+	}
+}
+
+func TestHookInWorktreeRecordsWorktreeRoot(t *testing.T) {
+	t.Parallel()
+	main := t.TempDir()
+	initGitRepoHelper(t, main, "git@github.com:wt-org/worktree-repo.git")
+	worktree := filepath.Join(t.TempDir(), "wt")
+	for _, args := range [][]string{
+		{"-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "init"},
+		{"worktree", "add", "-q", worktree},
+	} {
+		out, err := exec.Command("git", append([]string{"-C", main}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sub := filepath.Join(worktree, "web")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	runHookExec(t, claudeStdin("sess1", "Edit", filepath.Join(sub, "foo.go"), sub))
+	p, ok := recordedProject(t, "wt-org/worktree-repo")
+	if !ok {
+		t.Fatal("got no recorded project, want wt-org/worktree-repo")
+	}
+	want, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range p.Roots {
+		resolved, err := filepath.EvalSymlinks(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, resolved)
+	}
+	if !slices.Equal(got, []string{want}) {
+		t.Errorf("got roots %v, want [%s]", p.Roots, worktree)
 	}
 }

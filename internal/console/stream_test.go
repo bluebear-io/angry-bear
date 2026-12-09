@@ -236,23 +236,44 @@ func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 func TestStreamSendsProjectsOnRecord(t *testing.T) {
 	s, home := newTestServer(t, nil)
 	existing := t.TempDir()
+	now := time.Now()
 	cases := []struct {
 		name string
 		root string
+		at   time.Time
 	}{
-		{"first project creates the registry", existing},
-		{"a recorded project is updated", existing},
-		{"another project joins", t.TempDir()},
+		{"first project creates the registry", existing, now},
+		{"a recorded project is updated", existing, now.Add(2 * time.Minute)},
+		{"another project joins", t.TempDir(), now},
 	}
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
 	for _, tc := range cases {
-		if err := project.Record(home, tc.root, "claude", time.Now()); err != nil {
+		if err := project.Record(home, project.KeyOf(tc.root), tc.root, "claude", tc.at); err != nil {
 			t.Fatal(err)
 		}
 		if m := c.next(t); m.name != "projects" {
 			t.Fatalf("%s: got %q (%s), want projects", tc.name, m.name, m.data)
 		}
+	}
+}
+
+func TestStreamQuietOnHookWithinAMinute(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	root := t.TempDir()
+	now := time.Now()
+	if err := project.Record(home, project.KeyOf(root), root, "claude", now); err != nil {
+		t.Fatal(err)
+	}
+	c := connectStream(t, s)
+	c.expect(t, "snapshot")
+	if err := project.Record(home, project.KeyOf(root), root, "claude", now.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-c.msgs:
+		t.Fatalf("got %q (%s), want no message", m.name, m.data)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 
@@ -269,7 +290,8 @@ func TestStreamReportsProjectsWithBrokenConfig(t *testing.T) {
 	if snap.RunsDirReady {
 		t.Fatal("runs_dir_ready got true, want false with a malformed config.json")
 	}
-	if err := project.Record(home, t.TempDir(), "claude", time.Now()); err != nil {
+	root := t.TempDir()
+	if err := project.Record(home, project.KeyOf(root), root, "claude", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c.expect(t, "projects")

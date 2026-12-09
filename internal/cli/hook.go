@@ -120,7 +120,8 @@ func runHook(cmd *cobra.Command, args []string) error {
 	projectRoot := engine.ResolveProjectRoot(hookInput.Cwd)
 	logger.Debug("resolved project root", "root", projectRoot)
 
-	projectKey := project.KeyOf(projectRoot)
+	repo := engine.ResolveRepoIdentity(projectRoot)
+	projectKey := project.KeyFrom(projectRoot, repo)
 	globalDefaults, err := engine.LoadGlobalDefaults()
 	if err != nil {
 		logger.Warn("failed to load global config for the skip list", "error", err)
@@ -133,13 +134,12 @@ func runHook(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		logger.Warn("failed to get home directory for project record", "error", err)
 	} else {
-		err = project.Record(recordHome, projectRoot, hookInput.Agent, time.Now().UTC())
+		err = project.Record(recordHome, projectKey, projectRoot, hookInput.Agent, time.Now().UTC())
 		if err != nil {
 			logger.Warn("failed to record project", "root", projectRoot, "error", err)
 		}
 	}
 
-	repo := engine.ResolveRepoIdentity(projectRoot)
 	repoConfigDir := ""
 	if repo != nil {
 		home, err := os.UserHomeDir()

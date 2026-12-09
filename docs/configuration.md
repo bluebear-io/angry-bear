@@ -11,7 +11,7 @@ This document provides a complete reference for all angry-bear configuration fil
 | `config.json` | `.angry-bear/config.json` | Project-level global settings (skill paths, TTL, ignore patterns) |
 | `state/` | `.angry-bear/state/` | Session state files (auto-managed, should be gitignored) |
 
-User-level configs live in `~/.angry-bear/`. Project-level configs live in `.angry-bear/` at the project root. angry-bear resolves the project root by walking up from the current directory looking for `.angry-bear/`, then `.git/`, and falls back to the current directory itself.
+User-level configs live in `~/.angry-bear/`. Project-level configs live in `.angry-bear/` at the project root. angry-bear resolves the project root by walking up from the current directory looking for `.git` (a directory in a clone, a file in a linked worktree), and falls back to the current directory itself.
 
 ---
 

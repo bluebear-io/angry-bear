@@ -245,7 +245,7 @@ For each directory:
 ### CLI commands
 
 `add`, `rules`, `status`, `doctor` use current directory:
-1. Walk up from `os.Getwd()` looking for `.git/` → project root
+1. Walk up from `os.Getwd()` looking for `.git` (a directory in a clone, a file in a worktree) → project root
 2. `git remote get-url origin` → normalize → repo identity
 3. Config at `~/.angry-bear/repos/{hash}-{slug}/`
 

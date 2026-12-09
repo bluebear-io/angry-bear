@@ -91,7 +91,7 @@ func TestMutationAcceptsLocalhostOrigin(t *testing.T) {
 func recordRepo(t *testing.T, home string) (string, string) {
 	t.Helper()
 	root := t.TempDir()
-	if err := project.Record(home, root, "claude", time.Now()); err != nil {
+	if err := project.Record(home, project.KeyOf(root), root, "claude", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return root, project.KeyOf(root)
@@ -360,10 +360,10 @@ func recordProjects(t *testing.T, home string) (string, string) {
 	t.Helper()
 	a, b := t.TempDir(), t.TempDir()
 	now := time.Now()
-	if err := project.Record(home, a, "claude", now.Add(-5*time.Minute)); err != nil {
+	if err := project.Record(home, project.KeyOf(a), a, "claude", now.Add(-5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := project.Record(home, b, "cursor", now.Add(-9*time.Hour)); err != nil {
+	if err := project.Record(home, project.KeyOf(b), b, "cursor", now.Add(-9*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return project.KeyOf(a), project.KeyOf(b)
@@ -691,7 +691,7 @@ func TestSkillsGroupedByProject(t *testing.T) {
 	gone := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
 	kept := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
 	for _, root := range []string{gone, kept} {
-		if err := project.Record(home, root, "claude", now); err != nil {
+		if err := project.Record(home, project.KeyOf(root), root, "claude", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -795,7 +795,7 @@ func putSettings(t *testing.T, s *Server, query string, g engine.GlobalConfig) *
 func recordSlugRepo(t *testing.T, home string) string {
 	t.Helper()
 	root := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
-	if err := project.Record(home, root, "claude", time.Now()); err != nil {
+	if err := project.Record(home, project.KeyOf(root), root, "claude", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return engine.RepoConfigDir(home, engine.ResolveRepoIdentity(root))

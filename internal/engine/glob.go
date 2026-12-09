@@ -82,20 +82,20 @@ func MatchPath(pattern, filePath string) (bool, error) {
 }
 
 // ResolveProjectRoot finds the project root directory by walking up from startDir.
-// Uses .git/ directory as the project root marker. All angry-bear data lives
-// under ~/.angry-bear/, not in project directories.
+// Uses .git as the project root marker: a directory in a clone, a file in a
+// linked worktree. All angry-bear data lives under ~/.angry-bear/, not in
+// project directories.
 //
 // Resolution order:
-//  1. Nearest directory containing .git/
+//  1. Nearest directory containing .git
 //  2. startDir itself (fallback)
 //
 // The walk stops at the filesystem root (when parent == current).
 func ResolveProjectRoot(startDir string) string {
 	current := startDir
 	for {
-		// Check for .git/ directory — the project root marker.
-		gitDir := filepath.Join(current, ".git")
-		if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+		_, err := os.Stat(filepath.Join(current, ".git"))
+		if err == nil {
 			return current
 		}
 
@@ -108,6 +108,6 @@ func ResolveProjectRoot(startDir string) string {
 		current = parent
 	}
 
-	// No .git/ found — fall back to startDir.
+	// No .git found — fall back to startDir.
 	return startDir
 }

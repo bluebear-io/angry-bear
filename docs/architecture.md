@@ -126,7 +126,7 @@ Two levels, both accumulate (no override):
 
 - Relative globs auto-prefix with `**/` 
 - File paths from agents normalized to repo-relative, forward-slash format
-- Project root: walk up looking for `.angry-bear/`, fall back to `.git/`, fall back to cwd
+- Project root: walk up looking for `.git` (a directory in a clone, a file in a worktree), fall back to cwd
 
 ## State Manager (`internal/state/`)
 

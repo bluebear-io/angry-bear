@@ -271,6 +271,22 @@ func TestResolveProjectRoot(t *testing.T) {
 		}
 	})
 
+	t.Run("a .git file marks a worktree root", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		root := filepath.Join(tmp, "worktree")
+		sub := filepath.Join(root, "web")
+		mustMkdirAll(t, sub)
+		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: /elsewhere/.git/worktrees/w\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		got := ResolveProjectRoot(sub)
+		if got != root {
+			t.Errorf("ResolveProjectRoot(%q) = %q, want %q", sub, got, root)
+		}
+	})
+
 	t.Run("falls back to startDir when neither found", func(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()

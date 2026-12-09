@@ -30,13 +30,13 @@ func TestRecordThenList(t *testing.T) {
 	t1 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 
-	if err := Record(home, rootA, "claude", t1); err != nil {
+	if err := Record(home, KeyOf(rootA), rootA, "claude", t1); err != nil {
 		t.Fatalf("Record A: %v", err)
 	}
-	if err := Record(home, rootB, "cursor", t2); err != nil {
+	if err := Record(home, KeyOf(rootB), rootB, "cursor", t2); err != nil {
 		t.Fatalf("Record B: %v", err)
 	}
-	if err := Record(home, rootB, "cursor", t2); err != nil {
+	if err := Record(home, KeyOf(rootB), rootB, "cursor", t2); err != nil {
 		t.Fatalf("Record B again: %v", err)
 	}
 
@@ -62,7 +62,7 @@ func TestRecordThenList(t *testing.T) {
 func TestRecordNoRemoteUsesPath(t *testing.T) {
 	home := t.TempDir()
 	root := t.TempDir()
-	if err := Record(home, root, "claude", time.Now()); err != nil {
+	if err := Record(home, KeyOf(root), root, "claude", time.Now()); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 	got, err := List(home)
@@ -84,10 +84,10 @@ func TestListSkipsCorruptFile(t *testing.T) {
 	home := t.TempDir()
 	good := t.TempDir()
 	bad := t.TempDir()
-	if err := Record(home, good, "claude", time.Now()); err != nil {
+	if err := Record(home, KeyOf(good), good, "claude", time.Now()); err != nil {
 		t.Fatalf("Record good: %v", err)
 	}
-	if err := Record(home, bad, "claude", time.Now()); err != nil {
+	if err := Record(home, KeyOf(bad), bad, "claude", time.Now()); err != nil {
 		t.Fatalf("Record bad: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dirOf(home, KeyOf(bad)), "project.json"), []byte("{bad"), 0o644); err != nil {
@@ -125,7 +125,7 @@ func TestConcurrentRecord(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := Record(home, root, "claude", at); err != nil {
+			if err := Record(home, KeyOf(root), root, "claude", at); err != nil {
 				t.Errorf("Record: %v", err)
 			}
 		}()
@@ -148,6 +148,141 @@ func TestConcurrentRecord(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("got last_hook %v, want one of the written times", last)
+	}
+}
+
+func TestRecordWithinAMinuteDoesNotRewrite(t *testing.T) {
+	home := t.TempDir()
+	root := t.TempDir()
+	key := KeyOf(root)
+	path := filepath.Join(dirOf(home, key), FileName)
+	t1 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	if err := Record(home, key, root, "claude", t1); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A rewrite within the same mtime tick would go unnoticed.
+	past := before.ModTime().Add(-time.Hour)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Record(home, key, root, "claude", t1.Add(30*time.Second)); err != nil {
+		t.Fatalf("Record again: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(past) || string(again) != string(content) {
+		t.Errorf("project file rewritten within a minute:\nbefore %s\nafter %s", content, again)
+	}
+
+	if err := Record(home, key, root, "claude", t1.Add(61*time.Second)); err != nil {
+		t.Fatalf("Record after a minute: %v", err)
+	}
+	got, err := List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got[0].LastHook["claude"].Equal(t1.Add(61 * time.Second)) {
+		t.Errorf("got last_hook %v, want the hook after a minute", got[0].LastHook["claude"])
+	}
+}
+
+func TestRecordWritesNewRootAndNewAgentAtOnce(t *testing.T) {
+	home := t.TempDir()
+	rootA := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	rootB := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	key := KeyOf(rootA)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	for _, call := range []struct{ root, agent string }{{rootA, "claude"}, {rootA, "cursor"}, {rootB, "cursor"}} {
+		if err := Record(home, key, call.root, call.agent, at); err != nil {
+			t.Fatalf("Record: %v", err)
+		}
+	}
+	got, err := List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{rootA, rootB}; !reflect.DeepEqual(got[0].Roots, want) {
+		t.Errorf("got roots %v, want %v", got[0].Roots, want)
+	}
+	if !got[0].LastHook["cursor"].Equal(at) {
+		t.Errorf("got last_hook %v, want cursor at %v", got[0].LastHook, at)
+	}
+}
+
+func TestRecordPrunesDeletedRoots(t *testing.T) {
+	home := t.TempDir()
+	gone := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	live := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	key := KeyOf(gone)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := Record(home, key, gone, "claude", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(home, key, live, "claude", at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{live}; !reflect.DeepEqual(got[0].Roots, want) {
+		t.Errorf("got roots %v, want %v", got[0].Roots, want)
+	}
+}
+
+func TestExistingRootPrefersLatestHook(t *testing.T) {
+	old := t.TempDir()
+	recent := t.TempDir()
+	gone := filepath.Join(t.TempDir(), "deleted")
+	t1 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := Project{
+		Roots:    []string{old, recent, gone},
+		RootHook: map[string]time.Time{old: t1, recent: t1.Add(time.Hour), gone: t1.Add(2 * time.Hour)},
+	}
+	got, ok := ExistingRoot(p)
+	if !ok || got != recent {
+		t.Errorf("got %q, %v, want %q, true", got, ok, recent)
+	}
+}
+
+func TestRecordPrefersTheRootLastUsed(t *testing.T) {
+	home := t.TempDir()
+	rootA := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	rootB := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	key := KeyOf(rootA)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i, root := range []string{rootA, rootB} {
+		if err := Record(home, key, root, "claude", at.Add(time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, ok := ExistingRoot(got[0])
+	if !ok || root != rootB {
+		t.Errorf("got %q, %v, want %q, true", root, ok, rootB)
 	}
 }
 

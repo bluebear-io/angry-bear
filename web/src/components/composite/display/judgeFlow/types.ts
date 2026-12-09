@@ -76,4 +76,7 @@ export type FlowState = {
   feed: FeedItem[]
   fileCount: number
   skillCount: number
+  // No files are mapped to skills: the run has no checkers, and the parent
+  // judges the push against the instruction files alone.
+  rootOnly: boolean
 }

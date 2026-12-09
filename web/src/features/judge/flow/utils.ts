@@ -8,7 +8,8 @@ export const runStatus = (flow: FlowState, summary: RunSummary): RunStatus => {
   const outcome = runOutcome(summary)
   switch (outcome) {
     case 'running':
-      if (flow.parent.status === 'running') return { text: 'Weighing', tone: 'active' }
+      if (flow.parent.status === 'running')
+        return { text: flow.rootOnly ? 'Judging' : 'Weighing', tone: 'active' }
       if (flow.root.status === 'done') return { text: 'Checking', tone: 'active' }
       return { text: 'Planning', tone: 'active' }
     case 'refused':

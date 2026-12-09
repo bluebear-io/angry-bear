@@ -115,7 +115,7 @@ func checkContextSize(files []ContextFile) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"the root judge's context files hold %d bytes, more than the %d-byte limit: %s; unpick one on the project page or in judge_context",
+		"the root judge's context files hold %d bytes, more than the %d-byte limit: %s; shorten one, or unpick one on the project page or in judge_context",
 		total,
 		MaxContextBytes,
 		strings.Join(sizes, ", "),

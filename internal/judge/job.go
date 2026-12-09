@@ -67,6 +67,9 @@ type Job struct {
 	LockToken   string      `json:"lock_token"`
 	FollowUp    *FollowUp   `json:"follow_up,omitempty"`
 	DeltaError  string      `json:"delta_error,omitempty"`
+	// RootOnly is a job of a repository with no skill mapping: no checkers,
+	// the parent judges the push against the instruction files alone.
+	RootOnly bool `json:"root_only,omitempty"`
 	// ContextMissing are the picked context files absent from the checkout.
 	ContextMissing []string `json:"context_missing,omitempty"`
 	EstUSD         float64  `json:"est_usd"`
@@ -161,7 +164,9 @@ func truncate(s string, n int) string {
 // then the lock released. A checker with no readable answer makes the verdict
 // an error and the parent is not run. The waste guard stops the checkers when
 // they spend more than WasteFactor times their estimate, or one costs more
-// than OneCheckerWasteFactor times the average.
+// than OneCheckerWasteFactor times the average. A root-only job has no
+// checkers: its parent's verdict is an error when the parent costs more than
+// OneCheckerWasteFactor times its estimate.
 func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	defer releaseLock(j.LockFile, j.LockToken)
 	if j.RunID == "" {
@@ -176,7 +181,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
 			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
 			CheckerModel: j.Checker, ParentModel: j.ParentModel, CheckerEffort: j.CheckerEffort, ParentEffort: j.ParentEffort,
-			ContextMissing: j.ContextMissing,
+			ContextMissing: j.ContextMissing, RootOnly: j.RootOnly,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {
@@ -277,10 +282,19 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		return
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
+	if j.RootOnly {
+		prompt = RootOnlyPrompt(j.Parent, j.FollowUp)
+	}
 	rec.Emit(RunEvent{Type: EventParentStarted})
 	parent := j.session(ctx, r, store, rec, j.ParentModel, j.ParentEffort, prompt, "parent", nil, len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
+	if j.RootOnly && parent.cost > OneCheckerWasteFactor*j.ParentUSD {
+		why := fmt.Sprintf("the root judge cost $%.2f, more than %g times its estimate of $%.2f", parent.cost, OneCheckerWasteFactor, j.ParentUSD)
+		store.Log(map[string]any{"top": j.Top, "session": j.Session, "stopped": "waste", "why": why, "cost": parent.cost})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s. The task is too big for one push: split it into smaller tasks, each its own push, then push again", why), Seconds: seconds}, parent.cost)
+		return
+	}
 	if parent.verdict == nil {
 		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds}, spent+parent.cost)
 		return

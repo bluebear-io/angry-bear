@@ -226,7 +226,10 @@ Per [project key](#projects), the files the commit judge's parent judge reads
 after the root `AGENTS.md` and `CLAUDE.md`, as clean paths relative to the
 repository root, for example `{"acme/api": ["docs/style.md"]}`. A path that is
 absolute or leaves the root is rejected. Only the machine
-`~/.angry-bear/config.json` holds it. See [instruction files](judge.md#instruction-files).
+`~/.angry-bear/config.json` holds it. In a repository with no skill map these
+files, with the root ones, are all the judge reads: see
+[root-only mode](judge.md#root-only-mode) and
+[instruction files](judge.md#instruction-files).
 
 #### `judge` (object)
 

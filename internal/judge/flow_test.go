@@ -279,3 +279,42 @@ func TestRunJobFile(t *testing.T) {
 		t.Error("a missing job is an error")
 	}
 }
+
+func TestRunJobRootOnlyVerdict(t *testing.T) {
+	j, st := newJob(t, 0)
+	j.RootOnly = true
+	j.Parent.Context = []ContextFile{{Path: "AGENTS.md", Text: "AGENT RULES"}}
+	j.Parent.Files = []File{{Path: "a.go"}}
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		if !strings.Contains(req.Prompt, "AGENT RULES") || strings.Contains(req.Prompt, "checkers' findings") {
+			return SessionResult{Text: "the root-only prompt is wrong"}
+		}
+		return SessionResult{Text: `{"verdict":"fail","violations":[{"file":"a.go","line":1,"skill":"AGENTS.md","rule":"r","why":"w","evidence":"e","severity":"block"}]}`, CostUSD: cost(0.4)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	v := readVerdict(t, j.VerdictFile)
+	if blocks, _ := Decide(&v); v.Verdict != "fail" || len(blocks) != 1 || blocks[0].Skill != "AGENTS.md" {
+		t.Errorf("got %+v, want the parent's refusal", v)
+	}
+	if len(r.calls) != 1 || r.calls[0].Model != "claude-opus-5-5" {
+		t.Errorf("got %d calls, want only the parent", len(r.calls))
+	}
+	meta, _, err := ReadRun(filepath.Join(st.Dir, "runs"), j.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !meta.RootOnly {
+		t.Error("the run is recorded as root-only")
+	}
+}
+
+func TestRunJobRootOnlyWasteGuard(t *testing.T) {
+	j, st := newJob(t, 0)
+	j.RootOnly = true
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: passJSON, CostUSD: cost(OneCheckerWasteFactor*j.ParentUSD + 0.01)}
+	}}, st)
+	if v := readVerdict(t, j.VerdictFile); v.Verdict != "error" || !strings.Contains(v.Message, "stopped for waste") {
+		t.Errorf("got %+v, want the parent far over its estimate stopped for waste", v)
+	}
+}

@@ -115,9 +115,13 @@ func recordOverride(top, session, command string, s Settings, store *Store) {
 }
 
 func pre(top, session, command string, s Settings, rules []engine.MatchedRule, store *Store, env Env) Decision {
+	ctxFiles, missing, err := LoadContext(top, s.ContextPicks)
+	if err != nil {
+		return denyf("Commit judge: %v.", err)
+	}
 	m := NewSkillMap(s, rules)
-	if m == nil {
-		store.Log(map[string]any{"top": top, "skipped": "no skill map for this repository"})
+	if m == nil && len(ctxFiles) == 0 {
+		store.Log(map[string]any{"top": top, "skipped": "no skill map and no instruction files for this repository"})
 		return allow()
 	}
 	ch, err := PushChange(top, store)
@@ -142,7 +146,7 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 		return denyf("Commit judge: %v.", err)
 	}
 	refusedOpen := judged != nil && len(judged.OpenViolations) > 0
-	if !refusedOpen && editsOfExistingPlans(top, ch.Base, ch.Files, m) {
+	if m != nil && !refusedOpen && editsOfExistingPlans(top, ch.Base, ch.Files, m) {
 		return allow()
 	}
 	files := PushFiles(top, m, ch.Base, ch.Head, ch.Files)
@@ -187,10 +191,6 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 	if p.TooBig != "" {
 		return denyf("Commit judge: %s's change is %d KB, more than one judge can read well (%d KB): split that file.", p.TooBig, p.TooBigSize/1024, s.MaxDiffBytes/1000)
 	}
-	ctxFiles, missing, err := LoadContext(top, s.ContextPicks)
-	if err != nil {
-		return denyf("Commit judge: %v.", err)
-	}
 	return startOrAnswer(top, session, ch, files, p, ported, judgeContext{files: ctxFiles, missing: missing}, s, store, env)
 }
 
@@ -227,7 +227,8 @@ func editsOfExistingPlans(top, base string, paths []string, m *SkillMap) bool {
 }
 
 // PushFiles returns the files of a push of base..head with the skills each
-// falls under; files gone at head or under no skill are left out. A plan's
+// falls under; files gone at head or under no skill are left out. With no
+// skill map (m nil) every file still at head is kept, under no skill. A plan's
 // code skills come only from the paths named in the lines the push changes in
 // it, never from the rest of the plan: a push touching a large plan would
 // otherwise pull in every skill.
@@ -235,6 +236,10 @@ func PushFiles(top string, m *SkillMap, base, head string, paths []string) []Fil
 	var out []File
 	for _, p := range paths {
 		if _, ok := git(top, "cat-file", "-e", head+":"+p); !ok {
+			continue
+		}
+		if m == nil {
+			out = append(out, File{Path: p})
 			continue
 		}
 		text := ""
@@ -277,20 +282,27 @@ type PushPlan struct {
 	Costs      Costs
 	TooBig     string
 	TooBigSize int
+	// RootOnly is a plan with no skill map: no checkers, the root judge alone.
+	RootOnly bool
 }
 
 // PlanPush plans the fewest checkers of a push of base..head over files.
+// With no skill map (m nil) it plans none: the run is the root judge's alone.
 func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, costs Costs) (*PushPlan, error) {
 	paths := filePaths(files)
 	diff, ok := git(top, append([]string{"diff", base, head, "--"}, paths...)...)
 	if !ok {
 		return nil, fmt.Errorf("git could not diff %s..%s", base, head)
 	}
-	p := &PushPlan{Diff: diff, ByFile: DiffByFile(diff), Costs: costs, Split: map[string]SkillSplit{}}
+	p := &PushPlan{Diff: diff, ByFile: DiffByFile(diff), Costs: costs, Split: map[string]SkillSplit{}, RootOnly: m == nil}
 	sizeOf := func(path string) int { return len(p.ByFile[path]) }
 	groups, tooBig := GroupsOf(paths, sizeOf, s.MaxDiffBytes)
 	if tooBig != "" {
 		p.TooBig, p.TooBigSize = tooBig, sizeOf(tooBig)
+		return p, nil
+	}
+	if p.RootOnly {
+		p.EstUSD = EstimateUSD(nil, costs)
 		return p, nil
 	}
 	var all []string
@@ -375,8 +387,12 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 		}
 		return denyf("Commit judge: the judge gave no readable verdict (%s; see %s). Run the same command again to judge it again.", msg, s.LogFile())
 	}
+	against := "the skills"
+	if p.RootOnly {
+		against = "the repository's instruction files"
+	}
 	if started, alive := lockAlive(lockFile); alive {
-		return denyf("Commit judge: still checking this push against the skills (started %d s ago). Run the same command again in a minute.", int(time.Since(started).Seconds()))
+		return denyf("Commit judge: still checking this push against %s (started %d s ago). Run the same command again in a minute.", against, int(time.Since(started).Seconds()))
 	}
 	planLog := map[string]any{"top": top, "session": session, "files": len(files), "naive": p.Naive, "planned": len(p.Checkers), "by_skill": CheckersBySkill(p.Checkers), "est_usd": p.EstUSD}
 	if why := BudgetRefusal(p.Checkers, p.EstUSD, files, s.MaxCheckers, s.MaxUSD); why != "" {
@@ -389,7 +405,7 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	}
 	token, err := takeLock(lockFile, JobTimeout(len(p.Checkers), s.Concurrency, s.Timeout))
 	if err != nil {
-		return deny("Commit judge: still checking this push against the skills. Run the same command again in a minute.")
+		return denyf("Commit judge: still checking this push against %s. Run the same command again in a minute.", against)
 	}
 	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, jc, s, store)
 	if err != nil {
@@ -415,6 +431,9 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	what := "the branch adds"
 	if ch.SinceJudged {
 		what = "changed since the last judged push"
+	}
+	if p.RootOnly {
+		return denyf("Commit judge: root judge only: no files are mapped to skills. Started checking this push (%d files %s) against the repository's instruction files; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what)
 	}
 	return denyf("Commit judge: started checking this push (%d files %s, %d checkers and a parent judge) against the skills; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what, len(p.Checkers))
 }
@@ -553,7 +572,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	}
 	return &Job{
 		RunID: runID, Branch: branch,
-		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing,
+		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing, RootOnly: p.RootOnly,
 		Parent: ParentInput{
 			Policy: s.SeverityPolicy, Top: top, Principles: principles, Context: jc.files, Files: files,
 			DiffFile: whole, Ported: ported, RequirePlan: s.RequirePlan, PlanDirs: s.PlanPaths,

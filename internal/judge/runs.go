@@ -48,6 +48,9 @@ type RunMeta struct {
 	ParentEffort  string `json:"parent_effort,omitempty"`
 	// ContextMissing are the picked context files the root judge did not find.
 	ContextMissing []string `json:"context_missing,omitempty"`
+	// RootOnly is a run with no checkers: the parent judged the push against
+	// the instruction files alone.
+	RootOnly bool `json:"root_only"`
 	// Override is set on a push let through with the override option: no
 	// checker ran.
 	Override *Override `json:"override,omitempty"`

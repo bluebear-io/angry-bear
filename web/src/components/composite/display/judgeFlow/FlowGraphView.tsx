@@ -1,10 +1,11 @@
 import { Text } from '@components/base/Text'
 import { CheckerNodeView } from './CheckerNodeView'
 import { FlowNodeView } from './FlowNodeView'
+import { ROOT_ONLY_NOTE } from './consts'
 import { useFlowLayout } from './useFlowLayout'
 import { money } from './utils'
 import { VerdictCardView } from './VerdictCardView'
-import { flowWires } from './wires'
+import { flowWires, rootOnlyWires } from './wires'
 import { WiresView } from './WiresView'
 import type { RunSummary } from '@api/apiTypes'
 import type { FlowState, Tone } from './types'
@@ -35,13 +36,15 @@ export const FlowGraphView = ({
   onOpenChecker,
 }: FlowGraphViewProps) => {
   const { ref, layout } = useFlowLayout(state.checkers.length)
-  const wires = layout
-    ? flowWires(
-        layout,
-        state.checkers.map((checker) => checker.status),
-        state.parent.status
-      )
-    : []
+  const wiresOf = (measured: NonNullable<typeof layout>) =>
+    state.rootOnly
+      ? rootOnlyWires(measured, state.parent.status)
+      : flowWires(
+          measured,
+          state.checkers.map((checker) => checker.status),
+          state.parent.status
+        )
+  const wires = layout ? wiresOf(layout) : []
 
   const rootBubble =
     state.root.status === 'done'
@@ -55,6 +58,32 @@ export const FlowGraphView = ({
     .filter(Boolean)
     .join(' · ')
 
+  const renderCheckers = () => {
+    if (state.rootOnly) return null
+    if (state.checkers.length === 0)
+      return (
+        <Text variant="bodySmall" color="muted">
+          This run has no checkers.
+        </Text>
+      )
+    return (
+      <ol
+        aria-label="Checkers"
+        className="relative flex w-full flex-wrap items-start justify-center gap-x-4 gap-y-14"
+      >
+        {state.checkers.map((checker) => (
+          <li key={checker.index}>
+            <CheckerNodeView
+              checker={checker}
+              model={checkerModel}
+              onOpen={onOpenChecker && (() => onOpenChecker(checker.index))}
+            />
+          </li>
+        ))}
+      </ol>
+    )
+  }
+
   return (
     <section
       aria-label="Judge flow"
@@ -65,35 +94,16 @@ export const FlowGraphView = ({
         <FlowNodeView
           kind="root"
           title="Root judge"
-          detail="reads the push, splits it by skill"
+          detail={state.rootOnly ? ROOT_ONLY_NOTE : 'reads the push, splits it by skill'}
           status={state.root.status}
           tone="pass"
           bubble={rootBubble}
         />
-        {state.checkers.length === 0 ? (
-          <Text variant="bodySmall" color="muted">
-            This run has no checkers.
-          </Text>
-        ) : (
-          <ol
-            aria-label="Checkers"
-            className="relative flex w-full flex-wrap items-start justify-center gap-x-4 gap-y-14"
-          >
-            {state.checkers.map((checker) => (
-              <li key={checker.index}>
-                <CheckerNodeView
-                  checker={checker}
-                  model={checkerModel}
-                  onOpen={onOpenChecker && (() => onOpenChecker(checker.index))}
-                />
-              </li>
-            ))}
-          </ol>
-        )}
+        {renderCheckers()}
         <FlowNodeView
           kind="parent"
           title="Parent judge · verdict"
-          detail={`${parentModel ? `${parentModel} · ` : ''}weighs findings, drops duplicates`}
+          detail={`${parentModel ? `${parentModel} · ` : ''}${state.rootOnly ? 'judges the push against the instruction files' : 'weighs findings, drops duplicates'}`}
           status={state.parent.status}
           tone={verdictTone(summary)}
           bubble={state.parent.bubble}

@@ -87,7 +87,7 @@ func TestLoadContextOverCapFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("got nil error, want the cap refused")
 	}
-	for _, want := range []string{"AGENTS.md", strconv.Itoa(len(big)), "docs/more.md", "200", "unpick one on the project page or in judge_context"} {
+	for _, want := range []string{"AGENTS.md", strconv.Itoa(len(big)), "docs/more.md", "200", "shorten one, or unpick one on the project page or in judge_context"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("got error %q, want it to name %q", err, want)
 		}

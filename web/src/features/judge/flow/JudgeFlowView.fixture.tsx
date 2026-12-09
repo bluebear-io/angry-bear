@@ -7,6 +7,10 @@ import {
   PASSED_EVENTS,
   PASSED_SUMMARY,
   REFUSED_SUMMARY,
+  ROOT_ONLY_EVENTS,
+  ROOT_ONLY_META,
+  ROOT_ONLY_RUNNING_EVENT_COUNT,
+  ROOT_ONLY_SUMMARY,
   RUNNING_SUMMARY,
   SAMPLE_RUN_EVENTS,
   SAMPLE_RUN_META,
@@ -14,15 +18,15 @@ import {
   WARNING_ONLY_SUMMARY,
   withDroppedFinding,
 } from '@components/composite/display/judgeFlow/sampleRun'
-import type { RunEvent, RunSummary } from '@api/apiTypes'
+import type { RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
 import { FixtureRouter } from '@test/fixtureRouter'
 import { JudgeFlowView } from './JudgeFlowView'
 
-const ready = (events: RunEvent[], summary: RunSummary) => ({
+const ready = (events: RunEvent[], summary: RunSummary, meta: RunMeta) => ({
   kind: 'ready' as const,
   data: {
-    meta: SAMPLE_RUN_META,
-    flow: buildFlowState(SAMPLE_RUN_META, events),
+    meta,
+    flow: buildFlowState(meta, events),
     summary,
     projectName: 'acme/api',
     checkerSession: 'Sonnet 5.5 · low',
@@ -30,9 +34,18 @@ const ready = (events: RunEvent[], summary: RunSummary) => ({
   },
 })
 
-const page = (events: RunEvent[], summary: RunSummary, elapsed: number) => (
+const page = (
+  events: RunEvent[],
+  summary: RunSummary,
+  elapsed: number,
+  meta: RunMeta = SAMPLE_RUN_META
+) => (
   <FixtureRouter>
-    <JudgeFlowView run={ready(events, summary)} elapsedSeconds={elapsed} onOpenChecker={() => {}} />
+    <JudgeFlowView
+      run={ready(events, summary, meta)}
+      elapsedSeconds={elapsed}
+      onOpenChecker={() => {}}
+    />
   </FixtureRouter>
 )
 
@@ -44,6 +57,13 @@ export default {
   Warned: page(WARNING_ONLY_EVENTS, WARNING_ONLY_SUMMARY, 34),
   Passed: page(PASSED_EVENTS, PASSED_SUMMARY, 34),
   Error: page(ERROR_VERDICT_EVENTS, ERROR_SUMMARY, 19),
+  RootOnlyJudging: page(
+    ROOT_ONLY_EVENTS.slice(0, ROOT_ONLY_RUNNING_EVENT_COUNT),
+    { ...RUNNING_SUMMARY, totalCost: 0 },
+    11,
+    ROOT_ONLY_META
+  ),
+  RootOnlyPassed: page(ROOT_ONLY_EVENTS, ROOT_ONLY_SUMMARY, 14, ROOT_ONLY_META),
   Loading: (
     <FixtureRouter>
       <JudgeFlowView

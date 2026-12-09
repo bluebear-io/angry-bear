@@ -2,7 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '@components/base/Button'
 import { Heading } from '@components/base/Heading'
 import { Text } from '@components/base/Text'
-import { FlowGraphView, LiveFeedView, money, plural } from '@components/composite/display/judgeFlow'
+import {
+  FlowGraphView,
+  LiveFeedView,
+  ROOT_ONLY_NOTE,
+  money,
+  plural,
+} from '@components/composite/display/judgeFlow'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { cn } from '@shared/utils/cn'
 import { formatElapsed, runCost, runStatus } from './utils'
@@ -38,12 +44,13 @@ export const JudgeFlowView = ({ run, elapsedSeconds, onOpenChecker }: JudgeFlowV
 
   const renderStrip = ({ meta, flow, summary, projectName }: JudgeFlowData) => {
     const status = runStatus(flow, summary)
-    const details = [
-      projectName,
-      `session ${meta.session.slice(0, 8)}`,
-      `${plural(flow.fileCount, 'file')} changed`,
-      flow.skillCount === 1 ? '1 skill covers them' : `${flow.skillCount} skills cover them`,
-    ]
+    const covered = flow.rootOnly
+      ? [ROOT_ONLY_NOTE]
+      : [
+          `${plural(flow.fileCount, 'file')} changed`,
+          flow.skillCount === 1 ? '1 skill covers them' : `${flow.skillCount} skills cover them`,
+        ]
+    const details = [projectName, `session ${meta.session.slice(0, 8)}`, ...covered]
     return (
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">

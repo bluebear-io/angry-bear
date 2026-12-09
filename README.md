@@ -372,6 +372,10 @@ On every `git push` the agent makes, the judge:
    recorded instruction contradicts a rule). Everything else is a warning,
    handed to the agent after the push.
 
+A repository with no skill map is judged in **root-only mode**: when it has a
+root `AGENTS.md`, `CLAUDE.md` or picked files, one parent session judges the
+whole push against them, with no checkers; without them the push is allowed.
+
 After a refusal, the next push re-checks only the earlier findings and the
 fix. Verdicts are cached by content, so the same change is not judged twice.
 A commit with a `Port-of: <checkout> <base>..<head>` trailer that copies a

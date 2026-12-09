@@ -29,11 +29,13 @@ git push (Bash / PowerShell tool call)
   │
   ▼  PreToolUse: angry-bear judge hook claude
   ├─ not a push / judge disabled / ANGRY_BEAR_JUDGE=1 ............ allow
+  ├─ no skill map and no instruction files ....................... allow
   ├─ push names another branch ................................... deny
   ├─ nothing new since the last judged HEAD ...... last verdict again
   ├─ Port-of trailer, identical to a passed source ............... allow
   ├─ only edits of plans already in the base ..................... allow
   ├─ no changed file maps to a skill ............................. allow
+  ├─ no skill map ─► no checkers, the root judge alone (see below)
   ├─ plan checkers ─► over budget ......... deny "task too big, split it"
   ├─ verdict cached for this exact change ...... pass: allow / fail: deny
   ├─ lock held (a run in progress) ................. deny "still checking"
@@ -66,6 +68,19 @@ PostToolUse: angry-bear judge hook claude
 - **Plans and specs** (`judge.plan_paths`, off by default) get the skills of
   the paths named in backticks in the lines the push changes (never the rest
   of the plan), plus `judge.plan_skills`.
+
+## Root-only mode
+
+A repository with no skill map (no `judge.skill_map`, no `Edit` / `Write` rule
+with a path, no `plan_skills`) is judged by its instruction files alone. When
+it has a root `AGENTS.md` or `CLAUDE.md`, or picked files, the push starts no
+checker: one parent session judges every changed file still in the push
+against those files, with the same severity rules and output, and no skill
+principles. The hook's start message says "root judge only: no files are
+mapped to skills", and the run page shows the root judge wired straight to
+the parent. The estimate is one parent session; the waste guard writes an
+error verdict when that session costs more than five times its estimate. With
+no instruction files either, the push is allowed unjudged.
 
 ## Models and effort
 
@@ -122,6 +137,8 @@ file read twice (a symlink to another, or the same text) is kept once, and
 skipped and listed as missing on the run page; it never refuses the push.
 Together the files may hold at most 200 KB (204800 bytes): over that the push
 is refused, naming each file and its size, because nothing is truncated.
+A root `AGENTS.md` or `CLAUDE.md` that is a symlink to a file outside the
+repository refuses the push.
 
 ## Severity
 

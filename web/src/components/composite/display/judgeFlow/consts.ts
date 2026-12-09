@@ -7,6 +7,8 @@ export const TOOL_VERBS: Record<string, string> = {
 
 export const PARENT_WHO = 'parent judge'
 
+export const ROOT_ONLY_NOTE = 'root judge only: no files are mapped to skills'
+
 export const NO_DIFF_NOTE =
   "This run's diff was not kept: it was judged before the judge kept each checker's patch."
 

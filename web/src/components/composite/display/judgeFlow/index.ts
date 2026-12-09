@@ -1,5 +1,5 @@
 export { CheckerReviewDrawerView } from './CheckerReviewDrawerView'
-export { NO_DIFF_NOTE } from './consts'
+export { NO_DIFF_NOTE, ROOT_ONLY_NOTE } from './consts'
 export { FlowGraphView } from './FlowGraphView'
 export { LiveFeedView } from './LiveFeedView'
 export { buildFlowState } from './buildFlowState'

@@ -617,3 +617,54 @@ func TestHookRejudgesWhenOnlyTheContextChanged(t *testing.T) {
 		t.Errorf("got parent context %+v, want the changed CLAUDE.md", got)
 	}
 }
+
+func TestPreNoMappingWithContextStartsRootOnly(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "root judge only: no files are mapped to skills") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want a root-only judging started", d, len(h.started))
+	}
+	j := h.job(t)
+	if !j.RootOnly || len(j.Checkers) != 0 {
+		t.Errorf("got root_only %v with %d checkers, want a root-only job with none", j.RootOnly, len(j.Checkers))
+	}
+	if got := filePaths(j.Parent.Files); !reflect.DeepEqual(got, []string{"AGENTS.md", "a.go"}) {
+		t.Errorf("got parent files %v, want every changed file", got)
+	}
+	if len(j.Parent.Context) != 1 || j.Parent.Context[0].Text != "agent rules" {
+		t.Errorf("got parent context %+v, want AGENTS.md", j.Parent.Context)
+	}
+	if j.EstUSD != j.ParentUSD {
+		t.Errorf("got estimate $%g, want one parent session ($%g)", j.EstUSD, j.ParentUSD)
+	}
+}
+
+func TestPreNoMappingNoContextAllows(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	if d := h.push(r, "s"); d.Deny || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want the push allowed unjudged", d, len(h.started))
+	}
+}
+
+func TestPreWithMappingStillRunsCheckers(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	d := h.push(r, "s")
+	if !d.Deny || strings.Contains(d.Message, "root judge only") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want checkers started", d, len(h.started))
+	}
+	j := h.job(t)
+	if j.RootOnly || len(j.Checkers) == 0 {
+		t.Errorf("got root_only %v with %d checkers, want checkers", j.RootOnly, len(j.Checkers))
+	}
+	if len(j.Parent.Context) != 1 || j.Parent.Context[0].Text != "agent rules" {
+		t.Errorf("got parent context %+v, want AGENTS.md", j.Parent.Context)
+	}
+}

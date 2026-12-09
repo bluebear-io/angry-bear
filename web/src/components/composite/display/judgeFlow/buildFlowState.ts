@@ -1,4 +1,4 @@
-import { PARENT_WHO } from './consts'
+import { PARENT_WHO, ROOT_ONLY_NOTE } from './consts'
 import { location, money, normalizePath, plural, repoPath, severityTone, toolText } from './utils'
 import type { RunEvent, RunMeta } from '@api/apiTypes'
 import type { Bubble, CheckerState, FlowState, ParentState, Tone, Violation } from './types'
@@ -7,10 +7,13 @@ const initialState = (meta: RunMeta): FlowState => {
   const checkers = meta.checkers ?? []
   const files = new Set(checkers.flatMap((checker) => checker.files.map((file) => file.path)))
   const skills = new Set(checkers.map((checker) => checker.skill))
+  const rootOnly = meta.rootOnly === true
   return {
     root: {
       status: 'running',
-      says: `${plural(files.size, 'file')} fall under ${plural(skills.size, 'skill')}. Sending out ${plural(checkers.length, 'checker')}.`,
+      says: rootOnly
+        ? `${ROOT_ONLY_NOTE}. The push is judged against the instruction files.`
+        : `${plural(files.size, 'file')} fall under ${plural(skills.size, 'skill')}. Sending out ${plural(checkers.length, 'checker')}.`,
     },
     checkers: checkers.map((checker, index) => ({
       index,
@@ -24,6 +27,7 @@ const initialState = (meta: RunMeta): FlowState => {
     feed: [],
     fileCount: files.size,
     skillCount: skills.size,
+    rootOnly,
   }
 }
 
@@ -245,7 +249,9 @@ const applyEvent = (step: Step): FlowState => {
       }))
       return log(
         { ...current, state: next },
-        `weighs ${plural(findings, 'finding')} from ${plural(started.checkers.length, 'checker')}`,
+        started.rootOnly
+          ? 'judges the push against the instruction files'
+          : `weighs ${plural(findings, 'finding')} from ${plural(started.checkers.length, 'checker')}`,
         'neutral'
       )
     }

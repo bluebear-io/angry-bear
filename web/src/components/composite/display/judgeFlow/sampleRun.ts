@@ -265,3 +265,32 @@ export const withDroppedFinding = (events: RunEvent[]): RunEvent[] => {
   })
   return [...events.slice(0, done), dropped, ...events.slice(done)]
 }
+
+// A run of a repository with no files mapped to skills: no checkers, the
+// parent judges the push against the instruction files alone.
+export const ROOT_ONLY_META: RunMeta = {
+  ...SAMPLE_RUN_META,
+  id: '20261209T101500Z-4e1a2c',
+  checkers: null,
+  rootOnly: true,
+}
+
+export const ROOT_ONLY_SAYS = 'config.go follows AGENTS.md: every error is wrapped.'
+
+export const ROOT_ONLY_EVENTS: RunEvent[] = [
+  { type: 'parent_started', at: at(0) },
+  { type: 'tool_use', at: at(3), checker: 'parent', tool: 'Read', path: `${PATCH}.patch` },
+  { type: 'tool_use', at: at(6), checker: 'parent', tool: 'Read', path: `${TOP}/config.go` },
+  { type: 'text', at: at(11), checker: 'parent', text: ROOT_ONLY_SAYS },
+  { type: 'verdict', at: at(14), cost: 0.4123, verdict: PASS_VERDICT },
+]
+
+// After this many events the parent still judges.
+export const ROOT_ONLY_RUNNING_EVENT_COUNT = ROOT_ONLY_EVENTS.length - 1
+
+export const ROOT_ONLY_SUMMARY: RunSummary = {
+  ...PASSED_SUMMARY,
+  refusing: [],
+  totalCost: 0.4123,
+  durationSeconds: 14,
+}

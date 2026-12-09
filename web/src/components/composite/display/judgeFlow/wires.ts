@@ -32,6 +32,18 @@ const rowsOf = (checkers: NodeBox[]): number[][] => {
 const wireState = (active: boolean, lit: boolean): WireState =>
   active ? 'active' : lit ? 'lit' : 'idle'
 
+// A root-only run's one wire: from the root straight to the parent.
+export const rootOnlyWires = (layout: FlowLayout, parent: FlowStatus): Wire[] => [
+  {
+    id: 'root-stem',
+    x1: layout.root.x,
+    y1: layout.root.bottom,
+    x2: layout.parent.x,
+    y2: layout.parent.top,
+    state: wireState(parent === 'running', parent !== 'waiting'),
+  },
+]
+
 // The tree's wires: the root's stem to a bus over each row of checkers and a
 // drop to each; from each checker a drop to a bus under its row and on to the
 // parent. Several rows are joined by a trunk in the left gutter (the split)

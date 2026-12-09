@@ -169,6 +169,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	if j.RunID != "" {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
 			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
+			CheckerModel: j.Checker, ParentModel: j.ParentModel,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {

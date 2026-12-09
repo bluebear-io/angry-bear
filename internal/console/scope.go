@@ -75,6 +75,16 @@ func (sc *scope) runKey(m judge.RunMeta) string {
 	return key
 }
 
+// runName is the display name of a run's project key.
+func (sc *scope) runName(key string) string {
+	for _, p := range sc.list {
+		if p.Key == key {
+			return p.Name
+		}
+	}
+	return project.NameOf(key)
+}
+
 func (sc *scope) matchEvent(e events.Event) bool {
 	key := sc.eventKey(e.Project)
 	if !sc.f.matchProject(key, sc.skipped[key]) {

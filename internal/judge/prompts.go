@@ -16,6 +16,9 @@ Everything else is "warn" and never blocks: wording, prose style, formatting, na
 When unsure whether something is a real problem, warn.
 Never ask for anything the task, the skills and CLAUDE.md do not already require.`
 
+// LineNumbers tells a session how to read the numbered diffs.
+const LineNumbers = `Each line of a diff starts with its line number in the new file ("  12 | +code"; a removed line has none). Report that number as "line": never count lines of the diff itself.`
+
 // NoNewHunting limits a follow-up to the earlier findings and the fix.
 const NoNewHunting = "No new hunting in lines the fix did not change: a problem there that the previous refusal did not name is not reported."
 
@@ -52,11 +55,11 @@ The aspect's rules (%s):
 Changed files:
 %s
 
-Name the skill (%s) and quote the rule in each violation.
+Name the skill (%s) and quote the rule in each violation. %s
 
 %s
 
-%s`, c.Aspect.Name, what, top, planStep, c.Aspect.Name, c.Aspect.Text, strings.Join(fileLines, "\n"), c.Skill, policy, checkerFormat)
+%s`, c.Aspect.Name, what, top, planStep, c.Aspect.Name, c.Aspect.Text, strings.Join(fileLines, "\n"), c.Skill, LineNumbers, policy, checkerFormat)
 }
 
 // Principle is a skill's principles, for the parent.
@@ -136,7 +139,7 @@ func ParentPrompt(in ParentInput, findings []Violation, followUp *FollowUp) stri
 
 You are the parent judge of the commit judge. Checkers, each holding one aspect of the detailed rules, have judged this push; their findings are below. You hold the high level: the principles of every skill that applies, and the repository's CLAUDE.md. You do not re-check the detailed rules.
 
-1. Read the change in %s (read the files in %s where you need more).
+1. Read the change in %s (read the files in %s where you need more). %s
 2. Judge the change as a whole against the principles and CLAUDE.md below; add a finding where it breaks one (name the skill, or "CLAUDE.md", and quote the principle).
 3. Remove duplicates: two findings that name one problem become one.
 4. Weigh each finding by the severity rules below: a "block" that is one of (a)–(d) and carries its evidence stays "block". A checker's "block" with no evidence, or one that is really a style point, becomes "warn". A finding that asks for something no task, skill or CLAUDE.md requires is dropped.
@@ -160,6 +163,6 @@ A severity may also be "ask" (the first paragraph and step 5).
 Answer with ONLY one JSON object and nothing else, the final report:
 {"verdict":"pass"|"fail","violations":[{"file":"<repo path>","line":<number or 0>,"skill":"<skill or CLAUDE.md>","rule":"<the rule, quoted>","why":"<what the change does against it>","evidence":"<for a block: the failing case or the exact rule text broken>","severity":"block"|"warn"|"ask","question":"<only for ask: the question for the user>"}]}
 "verdict" is "fail" exactly when a "block" or "ask" violation exists.`,
-		in.DiffFile, in.Top, planStep, previous, portNote,
+		in.DiffFile, in.Top, LineNumbers, planStep, previous, portNote,
 		strings.Join(fileLines, "\n"), findingLines, principles, claudeMd, in.Policy)
 }

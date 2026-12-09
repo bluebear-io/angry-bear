@@ -456,7 +456,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		id := pathsKey(c.Files)
 		if _, ok := diffFiles[id]; !ok {
 			f := store.path(fmt.Sprintf("change-%s-%d.patch", key, len(diffFiles)))
-			if err := os.WriteFile(f, []byte(CheckerDiff(c.Files, p.ByFile)), 0o644); err != nil {
+			if err := os.WriteFile(f, []byte(NumberedDiff(CheckerDiff(c.Files, p.ByFile))), 0o644); err != nil {
 				return nil, err
 			}
 			diffFiles[id] = f
@@ -464,7 +464,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		c.DiffFile = diffFiles[id]
 	}
 	whole := store.path("change-" + key + ".patch")
-	if err := os.WriteFile(whole, []byte(p.Diff), 0o644); err != nil {
+	if err := os.WriteFile(whole, []byte(NumberedDiff(p.Diff)), 0o644); err != nil {
 		return nil, err
 	}
 	claudeMd := ""
@@ -483,6 +483,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		if err != nil {
 			return nil, err
 		}
+		// The delta is already numbered; its parts keep their numbers.
 		deltaBy := DiffByFile(string(data))
 		deltas := map[string]string{}
 		for i := range p.Checkers {

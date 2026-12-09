@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -446,5 +448,48 @@ func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
 	}
 	if meta.Project != "acme/widgets" {
 		t.Errorf("got run project %q, want acme/widgets", meta.Project)
+	}
+	if meta.CheckerModel != "sonnet" || meta.ParentModel != "opus" {
+		t.Errorf("got models %q and %q, want sonnet and opus", meta.CheckerModel, meta.ParentModel)
+	}
+}
+
+// numberedLine matches a diff line the judge numbered with its line in the
+// new file: "<n> | <+ or space><code>".
+var numberedLine = regexp.MustCompile(`^\s*(\d+) \| [+ ](.*)$`)
+
+func TestHookNumbersDiffLinesByTheNewFile(t *testing.T) {
+	r := newRepo(t)
+	base := "package a\n\nimport \"os\"\n\nfunc A() {\n\tx := 1\n\t_ = x\n}\n\nfunc B() {\n\ty := 2\n\t_ = y\n}\n"
+	r.commit("base", map[string]string{"a.go": base})
+	runGit(t, r.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	changed := strings.Replace(base, "\tx := 1\n", "\tdata, _ := os.ReadFile(\"p\")\n\t_ = data\n", 1)
+	changed = strings.Replace(changed, "\ty := 2\n", "\ty := 3\n", 1)
+	r.commit("code", map[string]string{"a.go": changed})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s1")
+	j := h.job(t)
+
+	fileLines := strings.Split(changed, "\n")
+	for _, patch := range []string{j.Checkers[0].DiffFile, j.Parent.DiffFile} {
+		data, err := os.ReadFile(patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		numbered := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			m := numberedLine.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			numbered++
+			n, _ := strconv.Atoi(m[1])
+			if n < 1 || n > len(fileLines) || fileLines[n-1] != m[2] {
+				t.Errorf("%s: line %q is numbered %d, but a.go:%d is not that code", filepath.Base(patch), m[2], n, n)
+			}
+		}
+		if !strings.Contains(string(data), "data, _ := os.ReadFile") || numbered == 0 {
+			t.Errorf("%s has no numbered new-file lines:\n%s", filepath.Base(patch), data)
+		}
 	}
 }

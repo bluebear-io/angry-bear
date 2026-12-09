@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
 var summaryStart = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
@@ -139,5 +140,30 @@ func TestStreamResendsRunWhenItsVerdictArrives(t *testing.T) {
 	}
 	if run.ID != "r1" || run.Summary.Status != "pass" || run.Summary.Refused {
 		t.Errorf("run = %+v", run)
+	}
+}
+
+func TestRunDetailNamesItsProject(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	root := filepath.Join(t.TempDir(), "widgets")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := project.Record(home, project.KeyOf(root), root, "claude", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	writeRunOf(t, s, "r1", root)
+
+	var detail struct {
+		Data struct {
+			Project     string `json:"project"`
+			ProjectName string `json:"project_name"`
+		}
+	}
+	if err := json.Unmarshal(do(t, s, "GET", "/api/judge/runs/r1", "", nil).Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Data.Project != project.KeyOf(root) || detail.Data.ProjectName != "widgets" {
+		t.Errorf("got project %q named %q, want %q named widgets", detail.Data.Project, detail.Data.ProjectName, project.KeyOf(root))
 	}
 }

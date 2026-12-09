@@ -56,7 +56,7 @@ func TestStoreRefusalsAndWarnings(t *testing.T) {
 func TestPrompts(t *testing.T) {
 	c := Checker{Skill: "go", Aspect: Aspect{Skill: "go", Name: "go: Wrap", Text: "Wrap every error."}, Files: []File{{Path: "a.go"}}, DiffFile: "/s/change.patch", Plans: []string{"/r/docs/p.md"}}
 	p := CheckerPrompt("POLICY", "/r", c, nil)
-	for _, want := range []string{`"go: Wrap"`, "Wrap every error.", "- a.go", "/s/change.patch", "targeted reads", "POLICY", "Plans and specs (/r/docs/p.md)"} {
+	for _, want := range []string{`"go: Wrap"`, "Wrap every error.", "- a.go", "/s/change.patch", "targeted reads", "POLICY", "Plans and specs (/r/docs/p.md)", LineNumbers} {
 		if !strings.Contains(p, want) {
 			t.Errorf("checker prompt lacks %q", want)
 		}
@@ -67,7 +67,7 @@ func TestPrompts(t *testing.T) {
 	}
 	in := ParentInput{Policy: "POLICY", Top: "/r", Principles: []Principle{{Skill: "go", Text: "Keep it simple."}}, ClaudeMd: "CLAUDE RULES", Files: []File{{Path: "a.go", Skills: []string{"go"}}}, DiffFile: "/s/all.patch", Ported: &Ported{Files: []string{"b.go"}, Source: "src a..b"}}
 	pp := ParentPrompt(in, []Violation{{File: "a.go", Skill: "go", Rule: "wrap", Why: "bare", Aspect: "go: Wrap"}}, &FollowUp{Violations: []Violation{{File: "old.go", Why: "was bad"}}, DeltaFile: "/s/delta.patch"})
-	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "CLAUDE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`} {
+	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "CLAUDE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`, LineNumbers} {
 		if !strings.Contains(pp, want) {
 			t.Errorf("parent prompt lacks %q", want)
 		}

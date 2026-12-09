@@ -211,7 +211,7 @@ func (s *Store) PlanFollowUp(session, top, branch string, paths []string, key, h
 		return nil, msg
 	}
 	delta := s.path("delta-" + key + ".patch")
-	if err := os.WriteFile(delta, out.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(delta, []byte(NumberedDiff(out.String())), 0o644); err != nil {
 		return nil, err.Error()
 	}
 	return &FollowUp{Violations: r.Violations, DeltaFile: delta}, ""

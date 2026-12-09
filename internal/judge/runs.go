@@ -39,6 +39,10 @@ type RunMeta struct {
 	Session  string    `json:"session"`
 	Started  time.Time `json:"started"`
 	Checkers []Checker `json:"checkers"`
+	// The models of the checkers and the parent judge; empty in runs recorded
+	// before they were.
+	CheckerModel string `json:"checker_model,omitempty"`
+	ParentModel  string `json:"parent_model,omitempty"`
 }
 
 // RunEvent is one step of a run.

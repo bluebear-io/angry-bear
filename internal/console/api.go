@@ -701,7 +701,16 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "reading judge run", err)
 		return
 	}
-	writeData(w, map[string]any{"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs)})
+	sc, err := s.newScope(filter{})
+	if err != nil {
+		serverError(w, "resolving the run's project", err)
+		return
+	}
+	key := sc.runKey(meta)
+	writeData(w, map[string]any{
+		"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs),
+		"project": key, "project_name": sc.runName(key),
+	})
 }
 
 type angerDTO struct {

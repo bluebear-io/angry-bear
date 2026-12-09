@@ -47,7 +47,8 @@ type GlobalConfig struct {
 type JudgeConfig struct {
 	// Enabled turns the judge on. Nil and false both mean off.
 	Enabled *bool `json:"enabled,omitempty"`
-	// CheckerModel is the model of each checker session (default "claude-opus-5-5").
+	// CheckerModel is the model of each checker session, the ID of one of
+	// JudgeModels (default "claude-opus-5-5").
 	CheckerModel string `json:"checker_model,omitempty"`
 	// ParentModel is the model of the parent judge (default "claude-opus-5-5").
 	ParentModel string `json:"parent_model,omitempty"`
@@ -91,18 +92,44 @@ type JudgeConfig struct {
 	ClaudeBin string `json:"claude_bin,omitempty"`
 }
 
+// JudgeModel is a model the judge may run, by its claude CLI ID.
+type JudgeModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// JudgeModels are the only models the judge runs; the console offers them.
+var JudgeModels = []JudgeModel{
+	{ID: "claude-opus-5-5", Name: "Opus 5.5"},
+	{ID: "claude-sonnet-5-5", Name: "Sonnet 5.5"},
+	{ID: "claude-haiku-5-5", Name: "Haiku 5.5"},
+	{ID: "claude-fable-5-2", Name: "Fable 5.2"},
+}
+
 // JudgeEfforts are the effort levels the claude CLI's --effort accepts.
 var JudgeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// ValidateJudge rejects a judge config whose effort is not one of
-// JudgeEfforts. An empty effort takes its default.
+// ValidateJudge rejects a judge config whose model is not one of JudgeModels
+// or whose effort is not one of JudgeEfforts. An empty value takes its default.
 func ValidateJudge(c *JudgeConfig) error {
 	if c == nil {
 		return nil
 	}
-	for _, f := range []struct{ key, value string }{{"checker_effort", c.CheckerEffort}, {"parent_effort", c.ParentEffort}} {
-		if f.value != "" && !slices.Contains(JudgeEfforts, f.value) {
-			return fmt.Errorf("judge.%s is %q; it must be one of %s", f.key, f.value, strings.Join(JudgeEfforts, ", "))
+	modelIDs := make([]string, len(JudgeModels))
+	for i, m := range JudgeModels {
+		modelIDs[i] = m.ID
+	}
+	for _, f := range []struct {
+		key, value string
+		allowed    []string
+	}{
+		{"checker_model", c.CheckerModel, modelIDs},
+		{"parent_model", c.ParentModel, modelIDs},
+		{"checker_effort", c.CheckerEffort, JudgeEfforts},
+		{"parent_effort", c.ParentEffort, JudgeEfforts},
+	} {
+		if f.value != "" && !slices.Contains(f.allowed, f.value) {
+			return fmt.Errorf("judge.%s is %q; it must be one of %s", f.key, f.value, strings.Join(f.allowed, ", "))
 		}
 	}
 	return nil

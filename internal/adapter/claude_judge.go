@@ -202,6 +202,9 @@ func (r *ClaudeJudgeRunner) Run(ctx context.Context, req judge.SessionRequest) j
 
 // run runs the CLI with pre before its arguments (tests point it at a fake).
 func (r *ClaudeJudgeRunner) run(ctx context.Context, req judge.SessionRequest, pre []string) judge.SessionResult {
+	if req.Model == "" || req.Effort == "" {
+		return judge.SessionResult{Err: fmt.Errorf("claude: a judge session needs a model and an effort, got model %q and effort %q", req.Model, req.Effort)}
+	}
 	bin := r.Bin
 	if bin == "" {
 		bin = "claude"

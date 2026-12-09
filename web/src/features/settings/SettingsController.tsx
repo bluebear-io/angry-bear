@@ -31,6 +31,18 @@ export const SettingsController = () => {
   // the new one loads or after its request fails.
   const saved = settings.currentData?.settings
   const level = settings.currentData?.editableLevel ?? 'none'
+  const judgeChoices = useMemo(
+    () => ({
+      models: settings.currentData?.judgeModels ?? [],
+      efforts: settings.currentData?.judgeEfforts ?? [],
+      defaults: settings.currentData?.judgeDefaults ?? {
+        checkerModel: '',
+        parentModel: '',
+        effort: '',
+      },
+    }),
+    [settings.currentData]
+  )
   const projectName = level === 'project' ? projectsInView[0]?.name : undefined
   const draft = draftState?.key === selectionKey ? draftState.draft : null
   // A save's outcome belongs to the selection it saved; another selection does not show it.
@@ -88,6 +100,7 @@ export const SettingsController = () => {
       hint={levelHint(level, projectName, selection.projects.length)}
       savedMessage={savedMessage(level, projectName)}
       agentOptions={agentOptions}
+      judgeChoices={judgeChoices}
       canSave={canSave}
       saving={update.isLoading}
       saved={updateShown && update.isSuccess}

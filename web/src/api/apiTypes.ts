@@ -104,7 +104,18 @@ type RawSettings = {
   judge?: RawJudgeConfig
 }
 
-type RawSettingsResponse = { settings: RawSettings; editable_level: EditableLevel }
+// A model the judge may run: its claude CLI id and display name.
+type RawJudgeModel = { id: string; name: string }
+
+type RawSettingsResponse = {
+  settings: RawSettings
+  editable_level: EditableLevel
+  // The only values the judge's model and effort settings accept, and the
+  // judge's defaults for an unset one.
+  judge_models: RawJudgeModel[]
+  judge_efforts: string[]
+  judge_defaults: { checker_model: string; parent_model: string; effort: string }
+}
 
 type RawChecker = {
   skill: string
@@ -207,6 +218,8 @@ type RawRun = {
   // The key and display name of the project the run's checkout belongs to.
   project: string
   project_name: string
+  // Names the run's model ids; a recorded id not in it shows as is.
+  judge_models: RawJudgeModel[]
 }
 
 type RawReviewComment = {
@@ -278,6 +291,7 @@ export type RuleFields = DeepCamelCase<RawRuleFields>
 export type AngerEvent = DeepCamelCase<RawEvent>
 export type Settings = DeepCamelCase<RawSettings>
 export type SettingsResponse = DeepCamelCase<RawSettingsResponse>
+export type JudgeModel = DeepCamelCase<RawJudgeModel>
 export type RunMeta = DeepCamelCase<RawRunMeta>
 export type RunEvent = DeepCamelCase<RawRunEvent>
 export type RunSummary = DeepCamelCase<RawRunSummary>

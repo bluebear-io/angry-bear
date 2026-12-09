@@ -871,6 +871,9 @@ type settingsResponse struct {
 	Data struct {
 		Settings      engine.GlobalConfig `json:"settings"`
 		EditableLevel string              `json:"editable_level"`
+		JudgeModels   []engine.JudgeModel `json:"judge_models"`
+		JudgeEfforts  []string            `json:"judge_efforts"`
+		JudgeDefaults judgeDefaults       `json:"judge_defaults"`
 	} `json:"data"`
 }
 
@@ -1015,7 +1018,7 @@ func TestProjectSettingsFollowMachineDefaults(t *testing.T) {
 		t.Helper()
 		err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
 			cfg["skill_ttl_minutes"] = 30
-			cfg["judge"] = map[string]any{"enabled": enabled, "checker_model": "sonnet"}
+			cfg["judge"] = map[string]any{"enabled": enabled, "checker_model": "claude-sonnet-5-5"}
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1061,7 +1064,7 @@ func TestProjectSettingsSaveTheJudgesModelAndEffort(t *testing.T) {
 	s, home := newTestServer(t, nil)
 	repoDir := recordSlugRepo(t, home)
 	err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
-		cfg["judge"] = map[string]any{"enabled": true, "checker_model": "sonnet"}
+		cfg["judge"] = map[string]any{"enabled": true, "checker_model": "claude-sonnet-5-5"}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1070,7 +1073,7 @@ func TestProjectSettingsSaveTheJudgesModelAndEffort(t *testing.T) {
 
 	edited := getSettings(t, s, q).Data.Settings
 	edited.Judge.CheckerEffort = "high"
-	edited.Judge.ParentModel = "haiku"
+	edited.Judge.ParentModel = "claude-haiku-5-5"
 	if rec := putSettings(t, s, q, edited); rec.Code != http.StatusOK {
 		t.Fatalf("PUT got %d (%s), want 200", rec.Code, rec.Body)
 	}
@@ -1082,19 +1085,38 @@ func TestProjectSettingsSaveTheJudgesModelAndEffort(t *testing.T) {
 	if err := json.Unmarshal(data, &onDisk); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"judge": map[string]any{"checker_effort": "high", "parent_model": "haiku"}}
+	want := map[string]any{"judge": map[string]any{"checker_effort": "high", "parent_model": "claude-haiku-5-5"}}
 	if !reflect.DeepEqual(onDisk, want) {
 		t.Errorf("project file got %s, want only the changed judge keys", data)
 	}
 	got := getSettings(t, s, q).Data.Settings.Judge
-	if got.CheckerModel != "sonnet" || got.CheckerEffort != "high" || got.ParentModel != "haiku" {
-		t.Errorf("reloaded judge settings got %+v, want sonnet high and parent haiku", got)
+	if got.CheckerModel != "claude-sonnet-5-5" || got.CheckerEffort != "high" || got.ParentModel != "claude-haiku-5-5" {
+		t.Errorf("reloaded judge settings got %+v, want claude-sonnet-5-5 high and parent claude-haiku-5-5", got)
+	}
+
+	alias := getSettings(t, s, q).Data.Settings
+	alias.Judge.CheckerModel = "sonnet"
+	rec := putSettings(t, s, q, alias)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "checker_model") {
+		t.Errorf("a model outside the list: got %d (%s), want 400 naming checker_model", rec.Code, rec.Body)
 	}
 
 	edited.Judge.ParentEffort = "extreme"
-	rec := putSettings(t, s, q, edited)
+	rec = putSettings(t, s, q, edited)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "parent_effort") {
 		t.Errorf("an unknown effort: got %d (%s), want 400 naming parent_effort", rec.Code, rec.Body)
+	}
+}
+
+func TestSettingsOfferTheJudgesModelsAndEfforts(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	got := getSettings(t, s, "").Data
+	if !reflect.DeepEqual(got.JudgeModels, engine.JudgeModels) || !reflect.DeepEqual(got.JudgeEfforts, engine.JudgeEfforts) {
+		t.Errorf("got models %+v and efforts %v, want engine's lists", got.JudgeModels, got.JudgeEfforts)
+	}
+	want := judgeDefaults{CheckerModel: judge.DefaultCheckerModel, ParentModel: judge.DefaultParentModel, Effort: judge.DefaultEffort}
+	if got.JudgeDefaults != want {
+		t.Errorf("got defaults %+v, want the judge's %+v", got.JudgeDefaults, want)
 	}
 }
 

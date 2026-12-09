@@ -25,6 +25,8 @@ const ready = (events: RunEvent[], summary: RunSummary) => ({
     flow: buildFlowState(SAMPLE_RUN_META, events),
     summary,
     projectName: 'acme/api',
+    checkerSession: 'Sonnet 5.5 · low',
+    parentSession: 'Opus 5.5 · high',
   },
 })
 

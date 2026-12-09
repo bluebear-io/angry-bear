@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/judge"
 	"github.com/bluebear-io/angry-bear/internal/project"
 )
@@ -170,8 +172,9 @@ func TestRunDetailNamesItsProject(t *testing.T) {
 
 	var detail struct {
 		Data struct {
-			Project     string `json:"project"`
-			ProjectName string `json:"project_name"`
+			Project     string              `json:"project"`
+			ProjectName string              `json:"project_name"`
+			JudgeModels []engine.JudgeModel `json:"judge_models"`
 		}
 	}
 	if err := json.Unmarshal(do(t, s, "GET", "/api/judge/runs/r1", "", nil).Body.Bytes(), &detail); err != nil {
@@ -179,5 +182,8 @@ func TestRunDetailNamesItsProject(t *testing.T) {
 	}
 	if detail.Data.Project != project.KeyOf(root) || detail.Data.ProjectName != "widgets" {
 		t.Errorf("got project %q named %q, want %q named widgets", detail.Data.Project, detail.Data.ProjectName, project.KeyOf(root))
+	}
+	if !reflect.DeepEqual(detail.Data.JudgeModels, engine.JudgeModels) {
+		t.Errorf("got judge models %+v, want engine's list to name the run's models", detail.Data.JudgeModels)
 	}
 }

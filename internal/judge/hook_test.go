@@ -104,7 +104,7 @@ func TestHookStartsThenAnswersPass(t *testing.T) {
 		t.Fatalf("the first try starts the judge: %+v", d)
 	}
 	j := h.job(t)
-	if len(j.Checkers) != 1 || j.Checkers[0].Aspect.Name != "go: all 2 aspects" || j.Checker != "sonnet" || j.ParentModel != "opus" {
+	if len(j.Checkers) != 1 || j.Checkers[0].Aspect.Name != "go: all 2 aspects" || j.Checker != "claude-sonnet-5-5" || j.ParentModel != "claude-opus-5-5" {
 		t.Errorf("job = %+v", j.Checkers)
 	}
 	diff, _ := os.ReadFile(j.Checkers[0].DiffFile)
@@ -524,8 +524,8 @@ func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
 	if meta.Project != "acme/widgets" {
 		t.Errorf("got run project %q, want acme/widgets", meta.Project)
 	}
-	if meta.CheckerModel != "sonnet" || meta.ParentModel != "opus" || meta.CheckerEffort != "low" || meta.ParentEffort != "high" {
-		t.Errorf("got checker %q %q and parent %q %q, want sonnet low and opus high", meta.CheckerModel, meta.CheckerEffort, meta.ParentModel, meta.ParentEffort)
+	if meta.CheckerModel != "claude-sonnet-5-5" || meta.ParentModel != "claude-opus-5-5" || meta.CheckerEffort != "low" || meta.ParentEffort != "high" {
+		t.Errorf("got checker %q %q and parent %q %q, want claude-sonnet-5-5 low and claude-opus-5-5 high", meta.CheckerModel, meta.CheckerEffort, meta.ParentModel, meta.ParentEffort)
 	}
 }
 

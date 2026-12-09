@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { FlowGraphView, LiveFeedView, buildFlowState, sessionLabel } from '.'
+import { FlowGraphView, LiveFeedView, buildFlowState, modelName, sessionLabel } from '.'
 import {
   DOCS_CHECKER,
   DOCS_FILES,
@@ -17,6 +17,7 @@ import {
   REFUSED_VERDICT,
   RUNNING_SUMMARY,
   SAMPLE_RUN_EVENTS,
+  SAMPLE_JUDGE_MODELS,
   SAMPLE_RUN_META,
   TESTS_CHECKER,
   TESTS_FILES,
@@ -36,8 +37,11 @@ const flow = (
   <FlowGraphView
     state={buildFlowState(meta, events)}
     summary={summary}
-    checkerModel={sessionLabel(meta.checkerModel, meta.checkerEffort)}
-    parentModel={sessionLabel(meta.parentModel, meta.parentEffort)}
+    checkerModel={sessionLabel(
+      modelName(SAMPLE_JUDGE_MODELS, meta.checkerModel),
+      meta.checkerEffort
+    )}
+    parentModel={sessionLabel(modelName(SAMPLE_JUDGE_MODELS, meta.parentModel), meta.parentEffort)}
   />
 )
 
@@ -76,10 +80,10 @@ describe('judge flow tree', () => {
       ).toEqual(files)
     }
     expect(
-      within(node(ERRORS_CHECKER)).getByText('sonnet · low checker · 2 files')
+      within(node(ERRORS_CHECKER)).getByText('Sonnet 5.5 · low checker · 2 files')
     ).toBeInTheDocument()
     expect(within(node(ERRORS_CHECKER)).getByText('$0.12 · 13 s')).toBeInTheDocument()
-    expect(node('Parent judge · verdict')).toHaveTextContent('opus · high · weighs findings')
+    expect(node('Parent judge · verdict')).toHaveTextContent('Opus 5.5 · high · weighs findings')
     expect(screen.getByRole('region', { name: 'Verdict' })).toBeInTheDocument()
   })
 
@@ -341,6 +345,14 @@ describe('flow wires', () => {
     expect(byId['merge-bus-0'].y1).toBeGreaterThan(240)
     expect(byId['split-bus-1'].y1).toBeLessThan(300)
     expect(byId['merge-bus-0'].y1).toBeLessThan(byId['split-bus-1'].y1)
+  })
+})
+
+describe('model name', () => {
+  it('names a listed model and shows any other id as recorded', () => {
+    expect(modelName(SAMPLE_JUDGE_MODELS, 'claude-opus-5-5')).toBe('Opus 5.5')
+    expect(modelName(SAMPLE_JUDGE_MODELS, 'sonnet')).toBe('sonnet')
+    expect(modelName(SAMPLE_JUDGE_MODELS, undefined)).toBeUndefined()
   })
 })
 

@@ -71,10 +71,12 @@ PostToolUse: angry-bear judge hook claude
 
 Every session runs `claude --model <model> --effort <effort>`. Both the
 checkers and the parent judge default to `claude-opus-5-5` at `medium` effort.
-`checker_model` and `parent_model` take any model name or alias the `claude`
-CLI accepts. `checker_effort` and `parent_effort` take `low`, `medium`,
-`high`, `xhigh` or `max`; any other value is an error, and the judge refuses
-pushes until it is fixed. Each run records the models and efforts it used, and
+`checker_model` and `parent_model` take only `claude-opus-5-5` (Opus 5.5),
+`claude-sonnet-5-5` (Sonnet 5.5), `claude-haiku-5-5` (Haiku 5.5) or
+`claude-fable-5-2` (Fable 5.2). `checker_effort` and `parent_effort` take
+`low`, `medium`, `high`, `xhigh` or `max`. Any other value, a model alias such
+as `sonnet` included, is an error: the judge refuses pushes and the console
+refuses the save until it is fixed. Each run records the models and efforts it used, and
 the console's run page shows them on each checker and on the parent judge.
 
 ## Checkers and the budget

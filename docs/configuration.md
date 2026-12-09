@@ -231,9 +231,9 @@ of the web console's Settings page edits these fields, except `skill_map` and
 | Field | Default | Description |
 |-------|---------|-------------|
 | `enabled` | `false` | Turn the judge on |
-| `checker_model` | `"claude-opus-5-5"` | Model of each checker session: a full model name or an alias such as `opus`, `sonnet`, `haiku` (passed to `claude --model`) |
-| `parent_model` | `"claude-opus-5-5"` | Model of the parent judge |
-| `checker_effort` | `"medium"` | Effort level of each checker session (passed to `claude --effort`): `low`, `medium`, `high`, `xhigh` or `max`. Any other value is an error: the push is refused until it is fixed |
+| `checker_model` | `"claude-opus-5-5"` | Model of each checker session (passed to `claude --model`): `claude-opus-5-5` (Opus 5.5), `claude-sonnet-5-5` (Sonnet 5.5), `claude-haiku-5-5` (Haiku 5.5) or `claude-fable-5-2` (Fable 5.2). Any other value, aliases such as `sonnet` included, is an error: the push is refused until it is fixed |
+| `parent_model` | `"claude-opus-5-5"` | Model of the parent judge; same values |
+| `checker_effort` | `"medium"` | Effort level of each checker session (passed to `claude --effort`): `low`, `medium`, `high`, `xhigh` or `max`. Any other value is an error, as for the models |
 | `parent_effort` | `"medium"` | Effort level of the parent judge; same values |
 | `max_checkers` | `12` | Most checkers one push may plan |
 | `max_usd` | none | Cost cap per push; unset: a big push's cost is paid and logged |

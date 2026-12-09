@@ -249,7 +249,7 @@ angry-bear detects every repository where its hooks have run (Claude Code, Curso
 
 **Projects.** Each row shows the repository, its last hook, its agents and its skill count. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge, nothing recorded, and its old events and runs leave every view. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
 
-**Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only. The Judge section holds every commit judge setting: on or off, the checker and parent models (free text, with quick picks for `opus`, `sonnet`, `haiku`) and effort levels, and the budget and limits.
+**Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only. The Judge section holds every commit judge setting: on or off, the checker and parent models (Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable 5.2) and effort levels, and the budget and limits.
 
 **Judge run page.** A run shows a flow graph: checker nodes wired into the parent judge and its verdict card. Each checker shows speech bubbles for what it reads and finds. A header shows the run's cost and elapsed time, and a live feed lists every step. A run that was let through with `-o angry-bear-override` is listed as **Overridden**.
 
@@ -359,9 +359,11 @@ On every `git push` the agent makes, the judge:
    split it" when it would take more than 12 reviewers (there is no cost cap:
    a big push's cost is paid and logged);
 3. runs the checkers (6 at once) and then a parent judge through your own
-   `claude` CLI, both on `claude-opus-5-5` at `medium` effort by default
-   (`judge.checker_model`, `judge.checker_effort`, `judge.parent_model`,
-   `judge.parent_effort`; efforts are `low`, `medium`, `high`, `xhigh`, `max`), in the background. The agent is told the
+   `claude` CLI, in the background. Both run Opus 5.5 (`claude-opus-5-5`) at
+   `medium` effort by default; `judge.checker_model` and `judge.parent_model`
+   take `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` or
+   `claude-fable-5-2`, and `judge.checker_effort` and `judge.parent_effort`
+   take `low`, `medium`, `high`, `xhigh` or `max`. The agent is told the
    judge started and to run the same command again;
 4. refuses the push only for a **block** with evidence (a bug, a security or
    data risk, a clear rule break, a plan that cannot run) or an **ask** (your

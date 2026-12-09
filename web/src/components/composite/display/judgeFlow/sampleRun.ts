@@ -1,4 +1,4 @@
-import type { Run, RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
+import type { JudgeModel, Run, RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
 
 // A three-checker run in the shape the judge records (see ~/.angry-bear/judge/runs):
 // sessions read the judge's patch of the change, outside the checkout, then
@@ -28,8 +28,8 @@ export const SAMPLE_RUN_META: RunMeta = {
   branch: 'feature/read-config',
   session: 'demo-judge-1',
   started: '2026-12-09T09:23:20Z',
-  checkerModel: 'sonnet',
-  parentModel: 'opus',
+  checkerModel: 'claude-sonnet-5-5',
+  parentModel: 'claude-opus-5-5',
   checkerEffort: 'low',
   parentEffort: 'high',
   checkers: [
@@ -234,12 +234,18 @@ export const PASSED_SUMMARY: RunSummary = {
   refusing: [],
 }
 
+export const SAMPLE_JUDGE_MODELS: JudgeModel[] = [
+  { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+]
+
 export const sampleRun = (events: RunEvent[], summary: RunSummary): Run => ({
   meta: SAMPLE_RUN_META,
   events,
   summary,
   project: 'acme/api',
   projectName: 'acme/api',
+  judgeModels: SAMPLE_JUDGE_MODELS,
 })
 
 // The errors checker warns on loader.go, which the parent judge's verdict

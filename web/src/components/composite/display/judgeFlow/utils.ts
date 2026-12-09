@@ -1,5 +1,5 @@
 import { TOOL_VERBS } from './consts'
-import type { RunSummary } from '@api/apiTypes'
+import type { JudgeModel, RunSummary } from '@api/apiTypes'
 import type { CheckerState, Finding, FlowStatus, RunOutcome, Tone } from './types'
 
 export const runOutcome = (summary: RunSummary): RunOutcome => {
@@ -20,6 +20,9 @@ export const runOutcome = (summary: RunSummary): RunOutcome => {
     }
   }
 }
+
+export const modelName = (models: JudgeModel[], id: string | undefined): string | undefined =>
+  models.find((model) => model.id === id)?.name ?? id
 
 // Runs recorded before the judge kept its efforts name only the model.
 export const sessionLabel = (

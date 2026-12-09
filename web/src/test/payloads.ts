@@ -10,6 +10,21 @@ export const rawProject = (key: string, name: string, skipped = false) => ({
   skipped,
 })
 
+export const rawJudgeChoices = {
+  judge_models: [
+    { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+    { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
+    { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+  ],
+  judge_efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  judge_defaults: {
+    checker_model: 'claude-opus-5-5',
+    parent_model: 'claude-opus-5-5',
+    effort: 'medium',
+  },
+}
+
 export const rawSettings = (skillTtl = 30) => ({
   skill_paths: [],
   state_ttl_hours: 24,

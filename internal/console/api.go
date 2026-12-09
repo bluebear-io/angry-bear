@@ -427,6 +427,16 @@ const (
 type settingsDTO struct {
 	Settings      *engine.GlobalConfig `json:"settings"`
 	EditableLevel string               `json:"editable_level"`
+	// The choices the judge's model and effort settings accept.
+	JudgeModels   []engine.JudgeModel `json:"judge_models"`
+	JudgeEfforts  []string            `json:"judge_efforts"`
+	JudgeDefaults judgeDefaults       `json:"judge_defaults"`
+}
+
+type judgeDefaults struct {
+	CheckerModel string `json:"checker_model"`
+	ParentModel  string `json:"parent_model"`
+	Effort       string `json:"effort"`
 }
 
 // settingsLevel resolves the selection's settings level and, for one
@@ -457,13 +467,19 @@ func (s *Server) loadSettings(level, dir string) (settingsDTO, error) {
 		if err != nil {
 			return settingsDTO{}, fmt.Errorf("loading project settings: %w", err)
 		}
-		return settingsDTO{Settings: g, EditableLevel: level}, nil
+		return newSettingsDTO(g, level), nil
 	}
 	g, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
 	if err != nil {
 		return settingsDTO{}, fmt.Errorf("loading global config: %w", err)
 	}
-	return settingsDTO{Settings: g, EditableLevel: level}, nil
+	return newSettingsDTO(g, level), nil
+}
+
+func newSettingsDTO(g *engine.GlobalConfig, level string) settingsDTO {
+	return settingsDTO{Settings: g, EditableLevel: level, JudgeModels: engine.JudgeModels, JudgeEfforts: engine.JudgeEfforts,
+		JudgeDefaults: judgeDefaults{CheckerModel: judge.DefaultCheckerModel, ParentModel: judge.DefaultParentModel, Effort: judge.DefaultEffort},
+	}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -729,7 +745,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	key := sc.runKey(meta)
 	writeData(w, map[string]any{
 		"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs),
-		"project": key, "project_name": sc.runName(key),
+		"project": key, "project_name": sc.runName(key), "judge_models": engine.JudgeModels,
 	})
 }
 

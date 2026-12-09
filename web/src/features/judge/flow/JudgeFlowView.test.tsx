@@ -26,6 +26,8 @@ describe('judge run page', () => {
               // The stream sends a running run's summary only with its verdict.
               summary: { ...RUNNING_SUMMARY, totalCost: 0 },
               projectName: 'acme/api',
+              checkerSession: 'Sonnet 5.5 · low',
+              parentSession: 'Opus 5.5 · high',
             },
           }}
           elapsedSeconds={75}

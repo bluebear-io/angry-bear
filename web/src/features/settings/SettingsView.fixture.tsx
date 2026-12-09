@@ -14,6 +14,16 @@ const props: SettingsViewProps = {
   hint: 'These values override the machine defaults for angry-bear only.',
   savedMessage: 'Saved the settings of angry-bear.',
   agentOptions: ['*', 'claude', 'cursor'],
+  judgeChoices: {
+    models: [
+      { id: 'claude-opus-5-5', name: 'Opus 5.5' },
+      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+      { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
+      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+    ],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaults: { checkerModel: 'claude-opus-5-5', parentModel: 'claude-opus-5-5', effort: 'medium' },
+  },
   canSave: true,
   saving: false,
   saved: false,
@@ -50,7 +60,7 @@ export default {
         ...props.draft,
         judge: judgeDraftFromConfig({
           enabled: true,
-          checkerModel: 'sonnet',
+          checkerModel: 'claude-sonnet-5-5',
           checkerEffort: 'low',
           parentEffort: 'high',
           maxCheckers: 8,

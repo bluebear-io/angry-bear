@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeStore } from '@store/store'
 import { setProjects } from '@store/filters/filtersSlice'
 import { logger } from '@shared/utils/logger'
-import { rawProject, rawSettings } from '@test/payloads'
+import { rawJudgeChoices, rawProject, rawSettings } from '@test/payloads'
 import { server } from '@test/server'
 import { SettingsController } from './SettingsController'
 import type { EditableLevel } from '@api/apiTypes'
@@ -17,7 +17,9 @@ const serve = (level: EditableLevel) =>
     ),
     http.get('/api/agents', () => HttpResponse.json({ data: [] })),
     http.get('/api/settings', () =>
-      HttpResponse.json({ data: { settings: rawSettings(), editable_level: level } })
+      HttpResponse.json({
+        data: { settings: rawSettings(), editable_level: level, ...rawJudgeChoices },
+      })
     )
   )
 
@@ -41,7 +43,11 @@ const recordPuts = (level: EditableLevel) => {
       const body = (await request.json()) as { skill_ttl_minutes: number }
       puts.push({ projects: new URL(request.url).searchParams.getAll('project'), body })
       return HttpResponse.json({
-        data: { settings: rawSettings(body.skill_ttl_minutes), editable_level: level },
+        data: {
+          settings: rawSettings(body.skill_ttl_minutes),
+          editable_level: level,
+          ...rawJudgeChoices,
+        },
       })
     })
   )
@@ -103,7 +109,11 @@ describe('SettingsController', () => {
         const project = new URL(request.url).searchParams.get('project')
         if (project === 'k2') await toolsGate
         return HttpResponse.json({
-          data: { settings: rawSettings(project === 'k2' ? 10 : 30), editable_level: 'project' },
+          data: {
+            settings: rawSettings(project === 'k2' ? 10 : 30),
+            editable_level: 'project',
+            ...rawJudgeChoices,
+          },
         })
       })
     )
@@ -159,8 +169,12 @@ describe('SettingsController', () => {
       http.get('/api/settings', () =>
         HttpResponse.json({
           data: {
-            settings: { ...rawSettings(), judge: { checker_model: 'sonnet', skill_map: skillMap } },
+            settings: {
+              ...rawSettings(),
+              judge: { checker_model: 'claude-sonnet-5-5', skill_map: skillMap },
+            },
             editable_level: 'global',
+            ...rawJudgeChoices,
           },
         })
       )
@@ -169,19 +183,26 @@ describe('SettingsController', () => {
     renderPage([])
 
     const judge = await screen.findByRole('region', { name: 'Judge' })
-    expect(within(judge).getByLabelText('Checker model')).toHaveValue('sonnet')
-    expect(within(judge).getByLabelText('Parent model')).toHaveValue('')
-    expect(within(judge).getByLabelText('Parent model')).toHaveAttribute(
-      'placeholder',
-      'claude-opus-5-5 (default)'
+    expect(within(judge).getByRole('combobox', { name: 'Checker model' })).toHaveTextContent(
+      'Sonnet 5.5'
     )
+    const parentModel = within(judge).getByRole('combobox', { name: 'Parent model' })
+    expect(parentModel).toHaveTextContent('Opus 5.5 (default)')
     const checkerEffort = within(judge).getByRole('combobox', { name: 'Checker effort' })
     expect(checkerEffort).toHaveTextContent('medium (default)')
 
+    fireEvent.click(parentModel)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Opus 5.5 (default)',
+      'Opus 5.5',
+      'Sonnet 5.5',
+      'Haiku 5.5',
+      'Fable 5.2',
+    ])
+    fireEvent.click(screen.getByRole('option', { name: 'Fable 5.2' }))
     fireEvent.click(within(judge).getByRole('switch', { name: 'Judge on' }))
     fireEvent.click(checkerEffort)
     fireEvent.click(screen.getByRole('option', { name: 'high' }))
-    fireEvent.click(within(judge).getByRole('button', { name: 'Use sonnet for the parent judge' }))
     fireEvent.change(within(judge).getByLabelText('Max checkers'), { target: { value: '8' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
 
@@ -192,11 +213,11 @@ describe('SettingsController', () => {
           body: {
             ...rawSettings(),
             judge: {
-              checker_model: 'sonnet',
+              checker_model: 'claude-sonnet-5-5',
               skill_map: skillMap,
               enabled: true,
+              parent_model: 'claude-fable-5-2',
               checker_effort: 'high',
-              parent_model: 'sonnet',
               max_checkers: 8,
             },
           },

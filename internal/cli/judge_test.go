@@ -121,6 +121,31 @@ func TestJudgeHookCommand(t *testing.T) {
 	}
 }
 
+func TestJudgeHookDeniesAPushUnderInvalidSettings(t *testing.T) {
+	for _, tt := range []struct{ judge, key string }{
+		{`{"enabled": true, "parent_effort": "extreme"}`, "parent_effort"},
+		{`{"enabled": true, "checker_model": "sonnet"}`, "checker_model"},
+	} {
+		home := judgeHome(t)
+		cfgPath := filepath.Join(home, ".angry-bear", "config.json")
+		if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte(`{"judge": `+tt.judge+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		repo := t.TempDir()
+		if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+		in := `{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"` + filepath.ToSlash(repo) + `"}`
+		out, err := execRoot(t, in, "judge", "hook", "claude")
+		if err != nil || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(out, tt.key) {
+			t.Errorf("judge %s: got %v %s, want a deny naming %s", tt.judge, err, out, tt.key)
+		}
+	}
+}
+
 func TestWriteJudgeDecision(t *testing.T) {
 	a := &adapter.ClaudeAdapter{}
 	for _, tt := range []struct {

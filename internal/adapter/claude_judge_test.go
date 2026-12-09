@@ -45,7 +45,7 @@ func fakeClaude(t *testing.T, mode string) *ClaudeJudgeRunner {
 }
 
 func TestClaudeJudgeRunner(t *testing.T) {
-	req := judge.SessionRequest{Model: "sonnet", Prompt: "judge this", Dir: t.TempDir()}
+	req := judge.SessionRequest{Model: "claude-sonnet-5-5", Effort: "medium", Prompt: "judge this", Dir: t.TempDir()}
 	res := runHelper(fakeClaude(t, "ok"), req)
 	if res.Err != nil || res.Text != "echo:judge this" || res.CostUSD == nil || *res.CostUSD != 0.12 {
 		t.Errorf("result = %+v", res)
@@ -70,6 +70,16 @@ func TestJudgeArgs(t *testing.T) {
 	}
 	if strings.Contains(args, "secret prompt") {
 		t.Error("the prompt goes on stdin, never as an argument")
+	}
+}
+
+func TestJudgeRunnerRejectsAnEmptyModelOrEffort(t *testing.T) {
+	r := &ClaudeJudgeRunner{Bin: "/nonexistent/claude"}
+	for _, req := range []judge.SessionRequest{{Effort: "medium"}, {Model: "claude-opus-5-5"}} {
+		res := r.Run(context.Background(), req)
+		if res.Err == nil || !strings.Contains(res.Err.Error(), "needs a model and an effort") {
+			t.Errorf("Run(%+v) error = %v, want one saying it needs a model and an effort", req, res.Err)
+		}
 	}
 }
 

@@ -1,3 +1,5 @@
+import type { JudgeModel } from '@api/apiTypes'
+
 // Judge text fields hold '' for a value left to its default.
 export type JudgeDraft = {
   enabled: boolean
@@ -40,3 +42,10 @@ export type JudgeTextField = 'claudeBin' | 'stateDir'
 export type JudgeListField = 'skillDirs' | 'ignoreSkills' | 'planPaths' | 'planSkills'
 
 export type JudgeSession = 'checker' | 'parent'
+
+// The values the judge's model and effort settings accept, from the server.
+export type JudgeChoices = {
+  models: JudgeModel[]
+  efforts: string[]
+  defaults: { checkerModel: string; parentModel: string; effort: string }
+}

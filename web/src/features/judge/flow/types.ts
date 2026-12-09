@@ -6,4 +6,7 @@ export type JudgeFlowData = {
   flow: FlowState
   summary: RunSummary
   projectName: string
+  // Each session's model name and effort, when the run recorded them.
+  checkerSession: string | undefined
+  parentSession: string | undefined
 }

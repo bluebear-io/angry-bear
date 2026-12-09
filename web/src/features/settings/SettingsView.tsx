@@ -15,21 +15,17 @@ import { PageHeaderView } from '@components/composite/display/PageHeaderView'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { StateMessageView } from '@components/composite/display/StateMessageView'
 import {
-  DEFAULT_JUDGE_EFFORT,
-  DEFAULT_JUDGE_MODEL,
   DEFAULT_OPTION,
-  JUDGE_EFFORTS,
   JUDGE_LIST_FIELDS,
   JUDGE_NUMBER_FIELDS,
   JUDGE_SESSIONS,
   JUDGE_TEXT_FIELDS,
-  MODEL_ALIASES,
   SETTING_DESCRIPTIONS,
 } from './consts'
 import { isJudgeNumberValid } from './utils'
 import type { ReactNode } from 'react'
 import type { QueryState } from '@shared/utils/queryState'
-import type { JudgeDraft, JudgeSession, SettingsDraft } from './types'
+import type { JudgeChoices, JudgeDraft, JudgeSession, SettingsDraft } from './types'
 
 export type SettingsViewProps = {
   // Ready carries no data: the form edits `draft`.
@@ -40,6 +36,7 @@ export type SettingsViewProps = {
   hint: string
   savedMessage: string
   agentOptions: string[]
+  judgeChoices: JudgeChoices
   canSave: boolean
   saving: boolean
   saved: boolean
@@ -56,6 +53,7 @@ export const SettingsView = ({
   hint,
   savedMessage,
   agentOptions,
+  judgeChoices,
   canSave,
   saving,
   saved,
@@ -135,6 +133,41 @@ export const SettingsView = ({
     </div>
   )
 
+  const modelName = (id: string) => judgeChoices.models.find((model) => model.id === id)?.name ?? id
+
+  // A saved value no longer offered stays visible so the select never lies.
+  const renderChoiceSelect = (
+    id: string,
+    value: string,
+    defaultLabel: string,
+    options: { value: string; label: string }[],
+    onChange: (value: string) => void
+  ) => {
+    const shown =
+      value === '' || options.some((option) => option.value === value)
+        ? options
+        : [...options, { value, label: value }]
+    return (
+      <Select
+        value={value || DEFAULT_OPTION}
+        disabled={readOnly}
+        onValueChange={(next) => onChange(next === DEFAULT_OPTION ? '' : next)}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={DEFAULT_OPTION}>{`${defaultLabel} (default)`}</SelectItem>
+          {shown.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+
   const renderModelField = (session: JudgeSession, label: string, description: string) => {
     const field = session === 'checker' ? 'checkerModel' : 'parentModel'
     const id = `setting-judge-${session}-model`
@@ -142,28 +175,13 @@ export const SettingsView = ({
       id,
       `${label} model`,
       description,
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          id={id}
-          className="min-w-48 flex-1"
-          value={judge[field]}
-          placeholder={`${DEFAULT_JUDGE_MODEL} (default)`}
-          disabled={readOnly}
-          onChange={(event) => onJudgeChange({ [field]: event.target.value })}
-        />
-        {!readOnly &&
-          MODEL_ALIASES.map((alias) => (
-            <Button
-              key={alias}
-              variant="outline"
-              size="xs"
-              aria-label={`Use ${alias} for the ${session === 'checker' ? 'checkers' : 'parent judge'}`}
-              onClick={() => onJudgeChange({ [field]: alias })}
-            >
-              {alias}
-            </Button>
-          ))}
-      </div>
+      renderChoiceSelect(
+        id,
+        judge[field],
+        modelName(judgeChoices.defaults[field]),
+        judgeChoices.models.map((model) => ({ value: model.id, label: model.name })),
+        (value) => onJudgeChange({ [field]: value })
+      )
     )
   }
 
@@ -173,24 +191,14 @@ export const SettingsView = ({
     return renderField(
       id,
       `${label} effort`,
-      'How hard the model thinks: low, medium, high, xhigh or max.',
-      <Select
-        value={judge[field] || DEFAULT_OPTION}
-        disabled={readOnly}
-        onValueChange={(value) => onJudgeChange({ [field]: value === DEFAULT_OPTION ? '' : value })}
-      >
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={DEFAULT_OPTION}>{`${DEFAULT_JUDGE_EFFORT} (default)`}</SelectItem>
-          {JUDGE_EFFORTS.map((effort) => (
-            <SelectItem key={effort} value={effort}>
-              {effort}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      `How hard the model thinks: ${judgeChoices.efforts.join(', ')}.`,
+      renderChoiceSelect(
+        id,
+        judge[field],
+        judgeChoices.defaults.effort,
+        judgeChoices.efforts.map((effort) => ({ value: effort, label: effort })),
+        (value) => onJudgeChange({ [field]: value })
+      )
     )
   }
 

@@ -1,6 +1,6 @@
 import { FlowGraphView } from './FlowGraphView'
 import { buildFlowState } from './buildFlowState'
-import { sessionLabel } from './utils'
+import { modelName, sessionLabel } from './utils'
 import {
   ERROR_SUMMARY,
   ERROR_VERDICT_EVENTS,
@@ -9,6 +9,7 @@ import {
   REFUSED_SUMMARY,
   RUNNING_SUMMARY,
   SAMPLE_RUN_EVENTS,
+  SAMPLE_JUDGE_MODELS,
   SAMPLE_RUN_META,
 } from './sampleRun'
 import type { RunEvent, RunMeta, RunSummary } from '@api/apiTypes'
@@ -17,8 +18,11 @@ const graph = (events: RunEvent[], summary: RunSummary, meta: RunMeta = SAMPLE_R
   <FlowGraphView
     state={buildFlowState(meta, events)}
     summary={summary}
-    checkerModel={sessionLabel(meta.checkerModel, meta.checkerEffort)}
-    parentModel={sessionLabel(meta.parentModel, meta.parentEffort)}
+    checkerModel={sessionLabel(
+      modelName(SAMPLE_JUDGE_MODELS, meta.checkerModel),
+      meta.checkerEffort
+    )}
+    parentModel={sessionLabel(modelName(SAMPLE_JUDGE_MODELS, meta.parentModel), meta.parentEffort)}
   />
 )
 

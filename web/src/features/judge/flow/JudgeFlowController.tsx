@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useGetJudgeRunQuery } from '@api/apiLogic'
-import { buildFlowState, sessionLabel } from '@components/composite/display/judgeFlow'
+import { buildFlowState, modelName, sessionLabel } from '@components/composite/display/judgeFlow'
 import { toQueryState } from '@shared/utils/queryState'
 import { CheckerReviewController } from './CheckerReviewController'
 import { JudgeFlowView } from './JudgeFlowView'
@@ -31,6 +31,14 @@ export const JudgeFlowController = ({
         flow: buildFlowState(current.meta, current.events),
         summary: current.summary,
         projectName: current.projectName,
+        checkerSession: sessionLabel(
+          modelName(current.judgeModels, current.meta.checkerModel),
+          current.meta.checkerEffort
+        ),
+        parentSession: sessionLabel(
+          modelName(current.judgeModels, current.meta.parentModel),
+          current.meta.parentEffort
+        ),
       },
     [current]
   )
@@ -52,7 +60,7 @@ export const JudgeFlowController = ({
       <CheckerReviewController
         runId={runId}
         checker={checker}
-        model={sessionLabel(current?.meta.checkerModel, current?.meta.checkerEffort)}
+        model={data?.checkerSession}
         onClose={() => onOpenChecker(undefined)}
       />
     </>

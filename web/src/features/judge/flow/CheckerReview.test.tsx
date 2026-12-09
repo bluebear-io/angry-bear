@@ -71,7 +71,9 @@ describe('checker review drawer', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review errors-wrapped' }))
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText(/2 files · 1 failed · 1 passed/)).toBeInTheDocument()
-    expect(within(drawer).getByText(/sonnet · low checker · \$0\.12 · 13 s/)).toBeInTheDocument()
+    expect(
+      within(drawer).getByText(/Sonnet 5\.5 · low checker · \$0\.12 · 13 s/)
+    ).toBeInTheDocument()
 
     // The failed file is open, names what it violates, and shows each finding
     // under the line it names.

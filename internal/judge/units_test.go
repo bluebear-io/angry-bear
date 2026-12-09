@@ -459,12 +459,21 @@ func TestResolveDefaults(t *testing.T) {
 		t.Errorf("state dir %s", s.StateDir)
 	}
 	on := true
-	o, err := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "haiku", ParentEffort: "xhigh", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
+	o, err := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "claude-haiku-5-5", ParentEffort: "xhigh", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "haiku" || o.ParentEffort != "xhigh" || o.CheckerEffort != "medium" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
+	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "claude-haiku-5-5" || o.ParentEffort != "xhigh" || o.CheckerEffort != "medium" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
 		t.Errorf("overrides = %+v", o)
+	}
+}
+
+func TestResolveRejectsAModelOutsideTheList(t *testing.T) {
+	for _, c := range []engine.JudgeConfig{{CheckerModel: "sonnet"}, {ParentModel: "claude-opus-4"}} {
+		_, err := Resolve(&c, t.TempDir(), "", nil)
+		if err == nil || !strings.Contains(err.Error(), "claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2") {
+			t.Errorf("Resolve(%+v) error = %v, want one naming the allowed models", c, err)
+		}
 	}
 }
 

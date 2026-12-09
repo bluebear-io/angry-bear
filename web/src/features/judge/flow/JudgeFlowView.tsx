@@ -2,13 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '@components/base/Button'
 import { Heading } from '@components/base/Heading'
 import { Text } from '@components/base/Text'
-import {
-  FlowGraphView,
-  LiveFeedView,
-  money,
-  plural,
-  sessionLabel,
-} from '@components/composite/display/judgeFlow'
+import { FlowGraphView, LiveFeedView, money, plural } from '@components/composite/display/judgeFlow'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
 import { cn } from '@shared/utils/cn'
 import { formatElapsed, runCost, runStatus } from './utils'
@@ -97,8 +91,8 @@ export const JudgeFlowView = ({ run, elapsedSeconds, onOpenChecker }: JudgeFlowV
           <FlowGraphView
             state={data.flow}
             summary={data.summary}
-            checkerModel={sessionLabel(data.meta.checkerModel, data.meta.checkerEffort)}
-            parentModel={sessionLabel(data.meta.parentModel, data.meta.parentEffort)}
+            checkerModel={data.checkerSession}
+            parentModel={data.parentSession}
             onOpenChecker={onOpenChecker}
           />
         </div>

@@ -95,8 +95,8 @@ func testSettings(t *testing.T) Settings {
 	on := true
 	s, err := Resolve(&engine.JudgeConfig{
 		Enabled:       &on,
-		CheckerModel:  "sonnet",
-		ParentModel:   "opus",
+		CheckerModel:  "claude-sonnet-5-5",
+		ParentModel:   "claude-opus-5-5",
 		CheckerEffort: "low",
 		ParentEffort:  "high",
 		StateDir:      t.TempDir(),

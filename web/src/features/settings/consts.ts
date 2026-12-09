@@ -7,12 +7,6 @@ export const SETTING_DESCRIPTIONS = {
   defaultAgent: 'Default agent scope for new rules: claude, cursor, or * (all).',
 } as const
 
-// Defaults and allowed efforts mirror internal/judge/settings.go and
-// engine.JudgeEfforts.
-export const DEFAULT_JUDGE_MODEL = 'claude-opus-5-5'
-export const DEFAULT_JUDGE_EFFORT = 'medium'
-export const JUDGE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-export const MODEL_ALIASES = ['opus', 'sonnet', 'haiku'] as const
 // Radix Select has no empty value: this option stands for "no value set".
 export const DEFAULT_OPTION = 'default'
 

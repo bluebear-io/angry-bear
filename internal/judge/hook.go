@@ -667,6 +667,10 @@ type DryRunReport struct {
 	EstUSD   float64        `json:"est_usd"`
 	Refused  bool           `json:"refused"`
 	TooBig   string         `json:"too_big,omitempty"`
+	// RootOnly is a plan with no skill map: the root judge alone.
+	RootOnly bool `json:"root_only,omitempty"`
+	// Skipped are the root-only push's files not judged (RootOnlyFiles).
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // DryRun plans a push of base..head of the checkout at dir, starting nothing.
@@ -683,11 +687,21 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 		return nil, errors.New("this repository is skipped")
 	}
 	m := NewSkillMap(s, rules)
-	if m == nil {
-		return nil, errors.New("no skill map for this repository")
-	}
 	out, _ := git(top, "diff", "--name-only", base, head)
-	files := PushFiles(top, m, base, head, lines(out))
+	var files []File
+	var skipped []string
+	if m == nil {
+		ctxFiles, _, err := LoadContext(top, s.ContextPicks)
+		if err != nil {
+			return nil, fmt.Errorf("loading the root judge's context: %w", err)
+		}
+		if len(ctxFiles) == 0 {
+			return nil, errors.New("no skill map and no instruction files for this repository: its pushes are not judged")
+		}
+		files, skipped = RootOnlyFiles(top, head, lines(out))
+	} else {
+		files = PushFiles(top, m, base, head, lines(out))
+	}
 	costs, err := AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
 	if err != nil {
 		return nil, fmt.Errorf("estimating the run: %w", err)
@@ -696,8 +710,20 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 	if err != nil {
 		return nil, err
 	}
-	r := &DryRunReport{Naive: p.Naive, Checkers: len(p.Checkers), BySkill: CheckersBySkill(p.Checkers), EstUSD: p.EstUSD, TooBig: p.TooBig}
+	r := &DryRunReport{
+		Naive:    p.Naive,
+		Checkers: len(p.Checkers),
+		BySkill:  CheckersBySkill(p.Checkers),
+		EstUSD:   p.EstUSD,
+		TooBig:   p.TooBig,
+		RootOnly: p.RootOnly,
+		Skipped:  skipped,
+	}
 	for _, f := range files {
+		if p.RootOnly {
+			r.Files = append(r.Files, f.Path)
+			continue
+		}
 		r.Files = append(r.Files, f.Path+": "+strings.Join(f.Skills, ", "))
 	}
 	r.Refused = p.TooBig == "" && BudgetRefusal(p.Checkers, p.EstUSD, files, s.MaxCheckers, s.MaxUSD) != ""

@@ -495,6 +495,27 @@ func TestDryRun(t *testing.T) {
 	}
 }
 
+func TestDryRunRootOnly(t *testing.T) {
+	r := newRepo(t)
+	base := runGit(t, r.dir, "rev-parse", "HEAD")
+	head := r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n", "go.sum": "x\n"})
+	s := testSettings(t)
+	s.SkillMap = nil
+	rep, err := DryRun(r.dir, base, head, loader(s))
+	if err != nil {
+		t.Fatalf("a repository with instruction files and no skill map: %v", err)
+	}
+	if !rep.RootOnly || rep.Checkers != 0 || rep.Refused {
+		t.Errorf("got report %+v, want a root-only plan with no checkers", rep)
+	}
+	if !reflect.DeepEqual(rep.Files, []string{"AGENTS.md", "a.go"}) || !reflect.DeepEqual(rep.Skipped, []string{"go.sum"}) {
+		t.Errorf("got files %v skipped %v, want AGENTS.md and a.go judged, go.sum skipped", rep.Files, rep.Skipped)
+	}
+	if rep.EstUSD <= 0 {
+		t.Errorf("got estimate %v, want the parent session's", rep.EstUSD)
+	}
+}
+
 func TestHookSkippedRepoAllowsPush(t *testing.T) {
 	r := newRepo(t)
 	r.commit("code", map[string]string{"a.go": "package a\n"})

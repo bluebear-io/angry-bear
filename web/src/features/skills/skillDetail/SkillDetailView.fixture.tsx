@@ -1,122 +1,47 @@
 import type { ReactNode } from 'react'
 import { FixtureRouter } from '@test/fixtureRouter'
 import { SkillDetailView } from './SkillDetailView'
-import type { SkillDetailViewProps } from './SkillDetailView'
-import type { ProjectRule } from '../types'
+import type { SkillPage } from '../types'
 
-const inAngryBear = { project: 'github.com/bluebear-io/angry-bear', projectName: 'angry-bear' }
-
-const rules: ProjectRule[] = [
-  {
-    ...inAngryBear,
-    index: 0,
-    tool: 'Edit',
-    path: '**/*.go',
-    skill: 'go',
-    agent: '*',
-    source: 'repo',
-  },
-  {
-    ...inAngryBear,
-    index: 1,
-    tool: 'Bash',
-    path: '**',
-    command: 'git',
-    skill: 'go',
-    agent: 'claude',
-    source: 'machine',
-  },
-]
-
-const props: SkillDetailViewProps = {
-  name: 'go',
-  detail: {
-    kind: 'ready',
-    data: {
-      skill: {
-        name: 'go',
-        description: 'Go coding standards.',
-        source: '/work/repo/.claude/skills/go',
-        agent: 'claude',
-        loadedBy: ['claude'],
-      },
-      rules,
-    },
-  },
-  editor: { mode: 'closed' },
-  agentOptions: ['*', 'claude', 'cursor'],
-  projectOptions: [
-    { value: 'github.com/bluebear-io/angry-bear', label: 'angry-bear' },
-    { value: 'github.com/bluebear-io/handler', label: 'handler' },
-  ],
-  showProject: false,
-  canSubmit: true,
-  submitting: false,
-  formError: undefined,
-  deletion: null,
-  deleteError: undefined,
-  onAdd: () => {},
-  onEdit: () => {},
-  onDraftChange: () => {},
-  onSubmit: () => {},
-  onEditorCancel: () => {},
-  onDelete: () => {},
-  onDeleteConfirm: () => {},
-  onDeleteCancel: () => {},
-}
-
-const draft = {
+const page: SkillPage = {
+  name: 'go-coding-standards',
+  description: 'Go coding standards for BlueDen repositories.',
   project: 'github.com/bluebear-io/angry-bear',
-  tool: 'Edit',
-  path: '**',
-  command: '',
-  agent: '*',
-  destination: 'machine',
-} as const
+  projectLabel: 'angry-bear',
+  markdown: `# Go coding standards
 
-const skill = {
-  name: 'go',
-  description: 'Go coding standards.',
-  source: '/work/repo/.claude/skills/go',
-  agent: 'claude',
-  loadedBy: ['claude'],
+## Errors
+
+- Wrap every error with context.
+- Never ignore an error.
+
+\`\`\`go
+if err != nil {
+\treturn fmt.Errorf("loading: %w", err)
+}
+\`\`\`
+
+| Rule | Why |
+| --- | --- |
+| Wrapped errors | Context in logs |
+`,
 }
 
-const inRouter = (view: ReactNode) => <FixtureRouter path="/skills/go">{view}</FixtureRouter>
+const inRouter = (view: ReactNode) => (
+  <FixtureRouter path="/skills/go-coding-standards">{view}</FixtureRouter>
+)
 
 export default {
-  Ready: inRouter(<SkillDetailView {...props} />),
-  SeveralProjects: inRouter(
+  Project: inRouter(<SkillDetailView name={page.name} page={{ kind: 'ready', data: page }} />),
+  Global: inRouter(
     <SkillDetailView
-      {...props}
-      showProject
-      detail={{
-        kind: 'ready',
-        data: {
-          skill,
-          rules: [
-            ...rules,
-            { ...rules[0], project: 'github.com/bluebear-io/handler', projectName: 'handler' },
-          ],
-        },
-      }}
+      name={page.name}
+      page={{ kind: 'ready', data: { ...page, projectLabel: 'global' } }}
     />
   ),
-  Adding: inRouter(<SkillDetailView {...props} editor={{ mode: 'add', draft }} />),
-  Editing: inRouter(<SkillDetailView {...props} editor={{ mode: 'edit', index: 0, draft }} />),
-  ConfirmingDelete: inRouter(<SkillDetailView {...props} deletion={rules[0]} />),
-  NoRules: inRouter(
-    <SkillDetailView
-      {...props}
-      detail={{
-        kind: 'ready',
-        data: { skill, rules: [] },
-      }}
-    />
-  ),
-  NotFound: inRouter(<SkillDetailView {...props} detail={{ kind: 'ready', data: null }} />),
-  Loading: inRouter(<SkillDetailView {...props} detail={{ kind: 'loading' }} />),
+  NoProject: inRouter(<SkillDetailView name={page.name} page={{ kind: 'ready', data: null }} />),
+  Loading: inRouter(<SkillDetailView name={page.name} page={{ kind: 'loading' }} />),
   Error: inRouter(
-    <SkillDetailView {...props} detail={{ kind: 'error', message: 'Request failed (500)' }} />
+    <SkillDetailView name={page.name} page={{ kind: 'error', message: 'no such skill' }} />
   ),
 }

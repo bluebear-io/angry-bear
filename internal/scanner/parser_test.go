@@ -249,3 +249,21 @@ func TestParseSkillFileNonexistent(t *testing.T) {
 		t.Fatal("expected error for nonexistent file, got nil")
 	}
 }
+
+func TestStripFrontmatter(t *testing.T) {
+	cases := []struct {
+		name, in, want string
+	}{
+		{"frontmatter", "---\nname: go\n---\n# Go\n", "# Go\n"},
+		{"BOM and CRLF", "\xEF\xBB\xBF---\r\nname: go\r\n---\r\n# Go\r\n", "# Go\r\n"},
+		{"no frontmatter", "# Go\n---\n", "# Go\n---\n"},
+		{"unclosed", "---\nname: go\n# Go\n", "---\nname: go\n# Go\n"},
+		{"only frontmatter", "---\nname: go\n---", ""},
+	}
+	for _, c := range cases {
+		got := StripFrontmatter([]byte(c.in))
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

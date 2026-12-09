@@ -10,7 +10,7 @@ const SkillDetailRoute = () => {
 }
 
 export const Route = createFileRoute('/skills/$name')({
-  // The project the Skills page linked from, preselected when adding a rule.
+  // The project whose skill scan the page reads the skill file from.
   validateSearch: (search: Record<string, unknown>): SkillDetailSearch =>
     typeof search.project === 'string' ? { project: search.project } : {},
   component: SkillDetailRoute,

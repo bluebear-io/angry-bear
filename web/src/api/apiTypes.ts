@@ -31,13 +31,18 @@ type RawAgentHealth = {
   last_hook_at: string
 }
 
+// project: the project key, or 'global' for a user-level skill.
+// checks: the file patterns the skill checks in the group's project.
 type RawSkill = {
   name: string
   description: string
-  source: string
-  agent: string
+  project: string
+  checks: string[]
   loaded_by: string[]
 }
+
+// A skill file without its frontmatter, as the project's skill scan found it.
+type RawSkillContent = { name: string; description: string; project: string; markdown: string }
 
 type RawSkillGroup = { project: string; name: string; skills: RawSkill[] }
 
@@ -310,6 +315,7 @@ export type DetectedProject = DeepCamelCase<Omit<RawDetectedProject, 'agents'>> 
 export type AgentHealth = DeepCamelCase<RawAgentHealth>
 export type Skill = DeepCamelCase<RawSkill>
 export type SkillGroup = DeepCamelCase<RawSkillGroup>
+export type SkillContent = DeepCamelCase<RawSkillContent>
 export type Rule = DeepCamelCase<RawRule>
 export type RuleGroup = DeepCamelCase<RawRuleGroup>
 export type RuleFields = DeepCamelCase<RawRuleFields>
@@ -334,6 +340,8 @@ export type ContextFile = DeepCamelCase<RawContextFile>
 export type Check = DeepCamelCase<RawCheck>
 export type CheckSkill = DeepCamelCase<RawCheckSkill>
 export type ProjectChecks = DeepCamelCase<RawProjectChecks>
+// project is the key of a project whose skill scan lists the skill.
+export type SkillContentArg = { name: string; project: string }
 export type CheckerReviewArg = { runId: string; index: number }
 
 // An empty list selects everything.

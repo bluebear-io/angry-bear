@@ -1,9 +1,2 @@
-// Mirrors ToolOptions in internal/tui/constants.go.
-export const TOOL_OPTIONS = ['Edit', 'Write', 'Bash', 'Read', 'Glob', 'Grep', 'Agent', '*']
-
-export const ALL_AGENTS = '*'
-
-export const DESTINATION_LABELS = {
-  repo: 'Repo (shared through git)',
-  machine: 'Machine (local only)',
-} as const
+// The project the server lists a user-level skill under.
+export const GLOBAL_PROJECT = 'global'

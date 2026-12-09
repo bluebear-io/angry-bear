@@ -41,6 +41,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/projects/{key}/checks", s.deleteCheck)
 	mux.HandleFunc("GET /api/agents", s.getAgents)
 	mux.HandleFunc("GET /api/skills", s.getSkills)
+	mux.HandleFunc("GET /api/skills/{name}/content", s.getSkillContent)
 	mux.HandleFunc("GET /api/rules", s.getRules)
 	mux.HandleFunc("POST /api/rules", s.addRule)
 	mux.HandleFunc("PUT /api/rules/{index}", s.updateRule)
@@ -97,12 +98,17 @@ func nonNil[T any](v []T) []T {
 	return v
 }
 
+// globalProject is the project a user-level skill is listed under.
+const globalProject = "global"
+
 type skillDTO struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Source      string   `json:"source"`
-	Agent       string   `json:"agent"`
-	LoadedBy    []string `json:"loaded_by"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Project is the project key, or "global" for a user-level skill.
+	Project string `json:"project"`
+	// Checks are the file patterns the skill checks in this project.
+	Checks   []string `json:"checks"`
+	LoadedBy []string `json:"loaded_by"`
 }
 
 type projectSkillsDTO struct {
@@ -111,14 +117,24 @@ type projectSkillsDTO struct {
 	Skills  []skillDTO `json:"skills"`
 }
 
-// skillDTOs lists skills with the agents that loaded each, read fresh from
-// stateDir. A non-empty agents set narrows loaded_by to those agents.
-func skillDTOs(skills []scanner.Skill, stateDir string, agents map[string]bool) []skillDTO {
+// skillDTOs lists a project's skills with their checks and the agents that
+// loaded each, read fresh from stateDir. A non-empty agents set narrows
+// loaded_by to those agents.
+func skillDTOs(key string, checks checksDTO, stateDir string, agents map[string]bool) []skillDTO {
 	loaded := state.CollectLoadedSkills(stateDir)
-	out := make([]skillDTO, 0, len(skills))
-	for _, sk := range skills {
-		d := skillDTO{Name: sk.Name, Description: sk.Description, Source: sk.Source, Agent: sk.Agent, LoadedBy: []string{}}
-		if st := loaded[sk.Name]; st != nil {
+	out := make([]skillDTO, 0, len(checks.Skills))
+	for _, sk := range checks.Skills {
+		d := skillDTO{Name: sk.Name, Description: sk.Description, Project: key, Checks: []string{}, LoadedBy: []string{}}
+		if sk.Global {
+			d.Project = globalProject
+		}
+		for _, c := range sk.Checks {
+			if !slices.Contains(d.Checks, c.Pattern) {
+				d.Checks = append(d.Checks, c.Pattern)
+			}
+		}
+		st := loaded[sk.Name]
+		if st != nil {
 			for _, agent := range st.Agents {
 				if len(agents) == 0 || agents[agent] {
 					d.LoadedBy = append(d.LoadedBy, agent)
@@ -151,12 +167,12 @@ func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]projectSkillsDTO, 0, len(checkouts))
 	for _, c := range checkouts {
-		skills, err := s.projectSkills(c.key, c.root)
+		checks, err := s.checksDTO(c.root, c.key)
 		if err != nil {
 			serverError(w, "loading skills of "+c.key, err)
 			return
 		}
-		out = append(out, projectSkillsDTO{Project: c.key, Name: c.name, Skills: skillDTOs(skills, engine.ResolveStateDir(c.root), f.agents)})
+		out = append(out, projectSkillsDTO{Project: c.key, Name: c.name, Skills: skillDTOs(c.key, checks, engine.ResolveStateDir(c.root), f.agents)})
 	}
 	writeData(w, out)
 }

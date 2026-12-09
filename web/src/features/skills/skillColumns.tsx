@@ -20,11 +20,27 @@ const renderLoadedBy = (row: SkillRow) =>
     </div>
   )
 
+const renderChecks = (row: SkillRow) =>
+  row.checks.length === 0 ? (
+    <Text as="span" variant="caption">
+      none
+    </Text>
+  ) : (
+    <div className="flex flex-wrap gap-1">
+      {row.checks.map((pattern) => (
+        <code key={pattern} className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">
+          {pattern}
+        </code>
+      ))}
+    </div>
+  )
+
 export const SKILL_COLUMNS: ColumnSpec<SkillRow>[] = [
   {
     id: 'name',
     header: 'Skill',
     width: 'lg',
+    flex: true,
     render: (row) => (
       <TruncationTooltipCell content={row.name} asChild>
         <Link
@@ -39,34 +55,11 @@ export const SKILL_COLUMNS: ColumnSpec<SkillRow>[] = [
     ),
   },
   {
-    id: 'scope',
-    header: 'Scope',
-    width: 'sm',
-    render: (row) => <Badge variant="outline">{row.scope}</Badge>,
+    id: 'project',
+    header: 'Project',
+    width: 'md',
+    render: (row) => <TruncationTooltipCell content={row.projectLabel} />,
   },
-  {
-    id: 'agent',
-    header: 'Agent',
-    width: 'sm',
-    render: (row) => <TruncationTooltipCell content={row.agent} />,
-  },
+  { id: 'checks', header: 'Checks files', width: 'lg', render: renderChecks },
   { id: 'loaded', header: 'Loaded by', width: 'md', render: renderLoadedBy },
-  {
-    id: 'rules',
-    header: 'Rules',
-    width: 'sm',
-    render: (row) => (
-      <Text as="span" variant="bodySmall" color={row.ruleCount > 0 ? 'foreground' : 'muted'}>
-        {row.ruleCount}
-        {row.hasRepoRule ? ' (repo)' : ''}
-      </Text>
-    ),
-  },
-  {
-    id: 'description',
-    header: 'Description',
-    width: 'lg',
-    flex: true,
-    render: (row) => <TruncationTooltipCell content={row.description} />,
-  },
 ]

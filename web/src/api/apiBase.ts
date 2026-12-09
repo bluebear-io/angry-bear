@@ -26,6 +26,8 @@ import type {
   SetProjectContextArg,
   SetProjectSkippedArg,
   SettingsResponse,
+  SkillContent,
+  SkillContentArg,
   SkillGroup,
   UpdateRuleArg,
   UpdateSettingsArg,
@@ -80,6 +82,12 @@ export const apiBase = createApi({
     getSkills: build.query<SkillGroup[], FilterArg>({
       query: (filter) => withFilter('/skills', filter),
       transformResponse: (response: ApiResponse<SkillGroup[]>) => response.data,
+    }),
+    getSkillContent: build.query<SkillContent, SkillContentArg>({
+      query: ({ name, project }) => ({
+        url: `/skills/${encodeURIComponent(name)}/content`,
+        params: { project },
+      }),
     }),
     getRules: build.query<RuleGroup[], ProjectsArg>({
       query: (filter) => withFilter('/rules', filter),

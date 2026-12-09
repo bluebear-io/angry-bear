@@ -1,139 +1,46 @@
 import { Link } from '@tanstack/react-router'
-import { Badge } from '@components/base/Badge'
-import { Button } from '@components/base/Button'
+import { Card, CardContent } from '@components/base/Card'
 import { Text } from '@components/base/Text'
-import { ConfirmBarView } from '@components/composite/controls/actions/ConfirmBarView'
+import { MarkdownView } from '@components/composite/display/MarkdownView'
 import { PageHeaderView } from '@components/composite/display/PageHeaderView'
 import { QueryStateView } from '@components/composite/display/QueryStateView'
-import { StateMessageView } from '@components/composite/display/StateMessageView'
-import { RuleFormView } from './components/RuleFormView'
-import { RulesTableView } from './components/RulesTableView'
-import type { FilterOption } from '@components/composite/controls/inputs/FilterSelectView'
 import type { QueryState } from '@shared/utils/queryState'
-import type { ProjectRule, RuleDraft, RuleEditorState, SkillDetail } from '../types'
+import type { SkillPage } from '../types'
 
 export type SkillDetailViewProps = {
   name: string
-  // Ready with null means no such skill.
-  detail: QueryState<SkillDetail | null>
-  editor: RuleEditorState
-  agentOptions: string[]
-  // Projects a new rule can be saved for.
-  projectOptions: FilterOption[]
-  showProject: boolean
-  canSubmit: boolean
-  submitting: boolean
-  formError: string | undefined
-  deletion: ProjectRule | null
-  deleteError: string | undefined
-  onAdd: () => void
-  onEdit: (rule: ProjectRule) => void
-  onDraftChange: (patch: Partial<RuleDraft>) => void
-  onSubmit: () => void
-  onEditorCancel: () => void
-  onDelete: (rule: ProjectRule) => void
-  onDeleteConfirm: () => void
-  onDeleteCancel: () => void
+  // Ready with null means the page was opened without a project.
+  page: QueryState<SkillPage | null>
 }
 
-export const SkillDetailView = ({
-  name,
-  detail,
-  editor,
-  agentOptions,
-  projectOptions,
-  showProject,
-  canSubmit,
-  submitting,
-  formError,
-  deletion,
-  deleteError,
-  onAdd,
-  onEdit,
-  onDraftChange,
-  onSubmit,
-  onEditorCancel,
-  onDelete,
-  onDeleteConfirm,
-  onDeleteCancel,
-}: SkillDetailViewProps) => {
-  const renderLoadedBy = (agents: string[]) =>
-    agents.length === 0 ? (
-      <Text variant="caption">Not loaded in any session.</Text>
-    ) : (
-      <div className="flex flex-wrap items-center gap-2">
-        <Text variant="caption">Loaded by</Text>
-        {agents.map((agent) => (
-          <Badge key={agent} variant="secondary">
-            {agent}
-          </Badge>
-        ))}
-      </div>
-    )
-
-  const renderEditor = () => {
-    switch (editor.mode) {
-      case 'closed':
-        return null
-      case 'add':
-      case 'edit':
-        return (
-          <RuleFormView
-            title={editor.mode === 'add' ? 'Add a rule' : `Edit rule ${editor.index}`}
-            submitLabel={editor.mode === 'add' ? 'Add rule' : 'Save rule'}
-            draft={editor.draft}
-            agentOptions={agentOptions}
-            projectOptions={editor.mode === 'add' ? projectOptions : undefined}
-            canSubmit={canSubmit}
-            submitting={submitting}
-            errorMessage={formError}
-            onChange={onDraftChange}
-            onSubmit={onSubmit}
-            onCancel={onEditorCancel}
-          />
-        )
-      default: {
-        const exhaustive: never = editor
-        return exhaustive
-      }
-    }
-  }
-
-  const renderRules = (rules: ProjectRule[]) =>
-    rules.length === 0 ? (
-      <StateMessageView
-        kind="empty"
-        message="No rules configured. Add one to enforce this skill."
-      />
-    ) : (
-      <RulesTableView rules={rules} showProject={showProject} onEdit={onEdit} onDelete={onDelete} />
-    )
-
-  const renderDetail = (data: SkillDetail | null) => {
+export const SkillDetailView = ({ name, page }: SkillDetailViewProps) => {
+  const renderPage = (data: SkillPage | null) => {
     if (data === null) return null
     return (
       <div className="flex flex-col gap-4">
-        <PageHeaderView
-          title={data.skill.name}
-          description={data.skill.description}
-          actions={
-            <Button onClick={onAdd} disabled={editor.mode === 'add'}>
-              Add rule
-            </Button>
-          }
-        />
-        {renderLoadedBy(data.skill.loadedBy)}
-        {deletion && (
-          <ConfirmBarView
-            message={`Delete the ${deletion.tool} rule for ${deletion.path} in ${deletion.projectName} (${deletion.source})?`}
-            confirmLabel="Delete rule"
-            onConfirm={onDeleteConfirm}
-            onCancel={onDeleteCancel}
-          />
-        )}
-        {deleteError && <StateMessageView kind="error" message={deleteError} />}
-        {renderEditor()}
-        {renderRules(data.rules)}
+        <PageHeaderView title={data.name} description={data.description || undefined} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Text variant="bodySmall">
+            <Text as="span" variant="bodySmall" color="muted">
+              Project{' '}
+            </Text>
+            <Text as="span" variant="bodySmall" weight="medium">
+              {data.projectLabel}
+            </Text>
+          </Text>
+          <Link
+            to="/projects/$key"
+            params={{ key: data.project }}
+            className="text-primary text-sm hover:underline"
+          >
+            Edit checks on the project page
+          </Link>
+        </div>
+        <Card>
+          <CardContent>
+            <MarkdownView markdown={data.markdown} />
+          </CardContent>
+        </Card>
       </div>
     )
   }
@@ -144,12 +51,12 @@ export const SkillDetailView = ({
         Back to skills
       </Link>
       <QueryStateView
-        state={detail}
+        state={page}
         loadingMessage={`Loading ${name}...`}
-        emptyMessage={`No skill named ${name} in the selected projects.`}
+        emptyMessage={`Open ${name} from the Skills page to see it.`}
         isEmpty={(data) => data === null}
       >
-        {renderDetail}
+        {renderPage}
       </QueryStateView>
     </div>
   )

@@ -1558,3 +1558,113 @@ func TestProjectChecksMarkGlobalSkills(t *testing.T) {
 		t.Fatalf("global flags = %v", global)
 	}
 }
+
+func writeSkillFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, name, "SKILL.md")
+	err := os.MkdirAll(filepath.Dir(p), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(p, []byte("---\nname: "+name+"\ndescription: "+name+" rules\n---\n"+body), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// skillsWithGlobal is demoRepo with one skill in the repo and one at user
+// level, which the project's settings list.
+func skillsWithGlobal(t *testing.T) *Server {
+	t.Helper()
+	s, home := newTestServer(t, nil)
+	root := demoRepo(t, home)
+	writeSkillFile(t, filepath.Join(root, ".claude", "skills"), "local-skill", "# Local\n\n```go\nfmt.Println()\n```\n")
+	userSkills := filepath.Join(home, ".claude", "skills")
+	writeSkillFile(t, userSkills, "user-skill", "# User level\n")
+	g := getSettings(t, s, "?project=acme%2Fwidgets").Data.Settings
+	g.SkillPaths = append(g.SkillPaths, userSkills)
+	rec := putSettings(t, s, "?project=acme%2Fwidgets", g)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT settings = %d: %s", rec.Code, rec.Body)
+	}
+	return s
+}
+
+func TestSkillsNameTheirProjectAndChecks(t *testing.T) {
+	s := skillsWithGlobal(t)
+	rec := do(t, s, "PUT", projectURL(demoKey, "checks"), `{"skill":"local-skill","pattern":"**/*.go","destination":"repo"}`, authed)
+	decodeChecks(t, rec)
+
+	rec = do(t, s, "GET", "/api/skills", "", nil)
+	var got struct {
+		Data []skillsGroup `json:"data"`
+	}
+	err := json.Unmarshal(rec.Body.Bytes(), &got)
+	if err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	if len(got.Data) != 1 {
+		t.Fatalf("groups = %+v", got.Data)
+	}
+	byName := map[string]skillDTO{}
+	for _, sk := range got.Data[0].Skills {
+		byName[sk.Name] = sk
+	}
+	local, user := byName["local-skill"], byName["user-skill"]
+	if local.Project != demoKey || !slices.Equal(local.Checks, []string{"**/*.go"}) {
+		t.Errorf("local-skill = %+v", local)
+	}
+	if user.Project != "global" || len(user.Checks) != 0 || user.Checks == nil {
+		t.Errorf("user-skill = %+v", user)
+	}
+}
+
+type skillContentBody struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Project     string `json:"project"`
+	Markdown    string `json:"markdown"`
+}
+
+func TestSkillContentServesTheResolvedSkillFile(t *testing.T) {
+	s := skillsWithGlobal(t)
+	cases := []struct {
+		skill, project, markdown string
+	}{
+		{"local-skill", demoKey, "# Local\n\n```go\nfmt.Println()\n```\n"},
+		{"user-skill", "global", "# User level\n"},
+	}
+	for _, c := range cases {
+		rec := do(t, s, "GET", "/api/skills/"+c.skill+"/content?project=acme%2Fwidgets", "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d: %s", c.skill, rec.Code, rec.Body)
+		}
+		var got skillContentBody
+		err := json.Unmarshal(rec.Body.Bytes(), &got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := skillContentBody{Name: c.skill, Description: c.skill + " rules", Project: c.project, Markdown: c.markdown}
+		if got != want {
+			t.Errorf("%s = %+v, want %+v", c.skill, got, want)
+		}
+	}
+}
+
+func TestSkillContentNeverReadsAPath(t *testing.T) {
+	s := skillsWithGlobal(t)
+	for _, path := range []string{
+		"/api/skills/no-such-skill/content?project=acme%2Fwidgets",
+		"/api/skills/local-skill/content?project=acme%2Fnope",
+		"/api/skills/local-skill/content?project=..%2F..",
+		"/api/skills/local-skill/content",
+		"/api/skills/..%2F..%2F..%2Fetc%2Fpasswd/content?project=acme%2Fwidgets",
+		"/api/skills/local-skill%2FSKILL.md/content?project=acme%2Fwidgets",
+		"/api/skills/..%2Fuser-skill/content?project=acme%2Fwidgets",
+	} {
+		rec := do(t, s, "GET", path, "", nil)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404: %s", path, rec.Code, rec.Body)
+		}
+	}
+}

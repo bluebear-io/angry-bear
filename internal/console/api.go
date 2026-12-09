@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -94,15 +93,26 @@ type skillDTO struct {
 	LoadedBy    []string `json:"loaded_by"`
 }
 
+type projectSkillsDTO struct {
+	Project string     `json:"project"`
+	Name    string     `json:"name"`
+	Skills  []skillDTO `json:"skills"`
+}
+
 // skillDTOs lists the project's skills with the agents that loaded each,
-// read fresh from the state directory.
-func skillDTOs(p *workspace.Project) []skillDTO {
+// read fresh from the state directory. A non-empty agents set narrows
+// loaded_by to those agents.
+func skillDTOs(p *workspace.Project, agents map[string]bool) []skillDTO {
 	loaded := state.CollectLoadedSkills(p.StateDir)
 	out := make([]skillDTO, 0, len(p.Skills))
 	for _, sk := range p.Skills {
 		d := skillDTO{Name: sk.Name, Description: sk.Description, Source: sk.Source, Agent: sk.Agent, LoadedBy: []string{}}
 		if st := loaded[sk.Name]; st != nil {
-			d.LoadedBy = nonNil(st.Agents)
+			for _, agent := range st.Agents {
+				if len(agents) == 0 || agents[agent] {
+					d.LoadedBy = append(d.LoadedBy, agent)
+				}
+			}
 		}
 		out = append(out, d)
 	}
@@ -110,7 +120,22 @@ func skillDTOs(p *workspace.Project) []skillDTO {
 }
 
 func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
-	writeData(w, skillDTOs(s.project()))
+	f := parseSelection(r)
+	checkouts, err := s.selectedCheckouts(f)
+	if err != nil {
+		serverError(w, "listing projects", err)
+		return
+	}
+	out := make([]projectSkillsDTO, 0, len(checkouts))
+	for _, c := range checkouts {
+		p, err := workspace.Load(c.root)
+		if err != nil {
+			serverError(w, "loading project "+c.key, err)
+			return
+		}
+		out = append(out, projectSkillsDTO{Project: c.key, Name: c.name, Skills: skillDTOs(p, f.agents)})
+	}
+	writeData(w, out)
 }
 
 type ruleDTO struct {
@@ -121,6 +146,11 @@ type ruleDTO struct {
 	Skill   string `json:"skill"`
 	Agent   string `json:"agent"`
 	Source  string `json:"source"`
+}
+
+type projectRulesDTO struct {
+	Project string    `json:"project"`
+	Rules   []ruleDTO `json:"rules"`
 }
 
 func ruleDTOs(p *workspace.Project) []ruleDTO {
@@ -136,12 +166,31 @@ func ruleDTOs(p *workspace.Project) []ruleDTO {
 }
 
 func (s *Server) getRules(w http.ResponseWriter, r *http.Request) {
-	writeData(w, ruleDTOs(s.project()))
+	checkouts, err := s.selectedCheckouts(parseSelection(r))
+	if err != nil {
+		serverError(w, "listing projects", err)
+		return
+	}
+	out := make([]projectRulesDTO, 0, len(checkouts))
+	for _, c := range checkouts {
+		p, err := workspace.Load(c.root)
+		if err != nil {
+			serverError(w, "loading project "+c.key, err)
+			return
+		}
+		out = append(out, projectRulesDTO{Project: c.key, Rules: ruleDTOs(p)})
+	}
+	writeData(w, out)
 }
 
 type ruleBody struct {
 	Rule        engine.Rule `json:"rule"`
 	Destination string      `json:"destination"`
+}
+
+type newRuleBody struct {
+	Project string `json:"project"`
+	ruleBody
 }
 
 func validDestination(w http.ResponseWriter, d string) bool {
@@ -152,49 +201,57 @@ func validDestination(w http.ResponseWriter, d string) bool {
 	return true
 }
 
-func decodeRule(w http.ResponseWriter, r *http.Request) (ruleBody, bool) {
-	var body ruleBody
-	if !decode(w, r, &body) || !validDestination(w, body.Destination) {
-		return ruleBody{}, false
+func validRule(w http.ResponseWriter, body ruleBody) bool {
+	if !validDestination(w, body.Destination) {
+		return false
 	}
 	if body.Rule.Tool == "" || body.Rule.Skill == "" {
 		writeError(w, http.StatusBadRequest, "rule needs a tool and a skill")
-		return ruleBody{}, false
+		return false
 	}
-	return body, true
+	return true
 }
 
-// editRules applies edit to a copy of the rules, saves them and reloads. edit
-// returns a status and message to reject the change.
-func (s *Server) editRules(w http.ResponseWriter, destination string, edit func(tools []engine.Rule) ([]engine.Rule, int, string)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cfg := engine.Config{Version: 1, Tools: append([]engine.Rule(nil), s.cur.Config.Tools...)}
+// editRules applies edit to a copy of the project's rules, saves them and
+// answers with the reloaded rules. edit returns a status and message to
+// reject the change.
+func (s *Server) editRules(w http.ResponseWriter, key, destination string, edit func(tools []engine.Rule) ([]engine.Rule, int, string)) {
+	root, ok := s.requireProject(w, key)
+	if !ok {
+		return
+	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	p, err := workspace.Load(root)
+	if err != nil {
+		serverError(w, "loading project", err)
+		return
+	}
+	cfg := engine.Config{Version: 1, Tools: append([]engine.Rule(nil), p.Config.Tools...)}
 	tools, status, msg := edit(cfg.Tools)
 	if status != 0 {
 		writeError(w, status, msg)
 		return
 	}
 	cfg.Tools = tools
-	if err := workspace.SaveRulesTo(s.cur, cfg, destination); err != nil {
+	if err := workspace.SaveRulesTo(p, cfg, destination); err != nil {
 		serverError(w, "saving rules", err)
 		return
 	}
-	p, err := workspace.Load(s.cur.Root)
+	reloaded, err := workspace.Load(root)
 	if err != nil {
 		serverError(w, "reloading project", err)
 		return
 	}
-	s.setCurrent(p)
-	writeData(w, ruleDTOs(p))
+	writeData(w, projectRulesDTO{Project: key, Rules: ruleDTOs(reloaded)})
 }
 
 func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
-	body, ok := decodeRule(w, r)
-	if !ok {
+	var body newRuleBody
+	if !decode(w, r, &body) || !validRule(w, body.ruleBody) {
 		return
 	}
-	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+	s.editRules(w, body.Project, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
 		return append(tools, body.Rule), 0, ""
 	})
 }
@@ -213,11 +270,11 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, ok := decodeRule(w, r)
-	if !ok {
+	var body ruleBody
+	if !decode(w, r, &body) || !validRule(w, body) {
 		return
 	}
-	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+	s.editRules(w, r.URL.Query().Get("project"), body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
 		if i >= len(tools) {
 			return nil, http.StatusNotFound, "no such rule"
 		}
@@ -237,7 +294,7 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) || !validDestination(w, body.Destination) {
 		return
 	}
-	s.editRules(w, body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
+	s.editRules(w, r.URL.Query().Get("project"), body.Destination, func(tools []engine.Rule) ([]engine.Rule, int, string) {
 		if i >= len(tools) {
 			return nil, http.StatusNotFound, "no such rule"
 		}
@@ -250,6 +307,7 @@ type eventDTO struct {
 	Time    string     `json:"time"`
 	Action  string     `json:"action"`
 	Project string     `json:"project"`
+	Key     string     `json:"key"`
 	Session string     `json:"session"`
 	Agent   string     `json:"agent"`
 	Tool    string     `json:"tool"`
@@ -260,9 +318,10 @@ type eventDTO struct {
 	Expire  bool       `json:"is_expire"`
 }
 
-func toEventDTO(e events.Event) eventDTO {
+// toEventDTO converts e; key is the project key its project name resolves to.
+func toEventDTO(e events.Event, key string) eventDTO {
 	d := eventDTO{
-		Time: e.Time, Action: e.Action, Project: e.Project, Session: e.Session, Agent: e.Agent,
+		Time: e.Time, Action: e.Action, Project: e.Project, Key: key, Session: e.Session, Agent: e.Agent,
 		Tool: e.Tool, Skill: e.Skill, Path: e.Path, Block: e.IsBlock, Load: e.IsLoad, Expire: e.IsExpire,
 	}
 	if !e.At.IsZero() {
@@ -304,7 +363,7 @@ func (s *Server) eventDTOs(f filter, limit int) ([]eventDTO, error) {
 	out := []eventDTO{}
 	for i := len(evs) - 1; i >= 0 && len(out) < limit; i-- {
 		if sc.matchEvent(evs[i]) {
-			out = append(out, toEventDTO(evs[i]))
+			out = append(out, toEventDTO(evs[i], sc.eventKey(evs[i].Project)))
 		}
 	}
 	return out, nil
@@ -341,41 +400,120 @@ func (s *Server) clearEvents(w http.ResponseWriter, r *http.Request) {
 	writeData(w, map[string]bool{"cleared": true})
 }
 
-func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeData(w, s.project().Global)
+// Settings levels: what PUT /api/settings writes for a project selection.
+const (
+	levelGlobal  = "global"  // no project selected: the machine config.json
+	levelProject = "project" // one project: its <root>/.angry-bear/config.json
+	levelNone    = "none"    // several projects: read-only machine defaults
+)
+
+type settingsDTO struct {
+	Settings      *engine.GlobalConfig `json:"settings"`
+	EditableLevel string               `json:"editable_level"`
 }
 
-func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Settings engine.GlobalConfig `json:"settings"`
-		Level    string              `json:"level"`
+// settingsLevel resolves the selection's settings level and, for one
+// project, its checkout.
+func (s *Server) settingsLevel(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	keys := r.URL.Query()["project"]
+	switch len(keys) {
+	case 0:
+		return levelGlobal, "", true
+	case 1:
+		root, ok := s.requireProject(w, keys[0])
+		return levelProject, root, ok
+	default:
+		return levelNone, "", true
 	}
+}
+
+func (s *Server) loadSettings(level, root string) (settingsDTO, error) {
+	if level == levelProject {
+		g, err := engine.LoadGlobalConfigFrom(s.opts.Home, root)
+		if err != nil {
+			return settingsDTO{}, fmt.Errorf("loading project settings: %w", err)
+		}
+		return settingsDTO{Settings: g, EditableLevel: level}, nil
+	}
+	g, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
+	if err != nil {
+		return settingsDTO{}, fmt.Errorf("loading global config: %w", err)
+	}
+	return settingsDTO{Settings: g, EditableLevel: level}, nil
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	level, root, ok := s.settingsLevel(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.loadSettings(level, root)
+	if err != nil {
+		serverError(w, "loading settings", err)
+		return
+	}
+	writeData(w, d)
+}
+
+// putSettings writes the selection's config file. The skip list is managed by
+// PUT /api/projects/skip: the machine file keeps its own and a project file
+// never holds one.
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
+	level, root, ok := s.settingsLevel(w, r)
+	if !ok {
+		return
+	}
+	if level == levelNone {
+		writeError(w, http.StatusBadRequest, "settings of several projects are read-only; select one project or none")
+		return
+	}
+	var body engine.GlobalConfig
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Level != "global" && body.Level != "project" {
-		writeError(w, http.StatusBadRequest, `level must be "global" or "project"`)
-		return
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	path := engine.ProjectConfigPath(root)
+	body.SkippedProjects = nil
+	if level == levelGlobal {
+		current, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
+		if err != nil {
+			serverError(w, "loading global config", err)
+			return
+		}
+		path = engine.GlobalConfigPath(s.opts.Home)
+		body.SkippedProjects = current.SkippedProjects
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := workspace.SaveSettings(s.cur, &body.Settings, body.Level); err != nil {
+	if err := writeConfigFile(path, &body); err != nil {
 		serverError(w, "saving settings", err)
 		return
 	}
-	p, err := workspace.Load(s.cur.Root)
+	d, err := s.loadSettings(level, root)
 	if err != nil {
-		serverError(w, "reloading project", err)
+		serverError(w, "reloading settings", err)
 		return
 	}
-	s.setCurrent(p)
-	writeData(w, p.Global)
+	writeData(w, d)
+}
+
+func writeConfigFile(path string, g *engine.GlobalConfig) error {
+	data, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encoding settings: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
 }
 
 // runsDir is where the judge records its runs. Its state dir is machine-wide,
 // shared by every repository.
 func (s *Server) runsDir() (string, error) {
-	cfg, err := engine.LoadGlobalDefaults()
+	cfg, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
 	if err != nil {
 		return "", fmt.Errorf("loading global config: %w", err)
 	}
@@ -402,10 +540,10 @@ func (s *Server) runList(f filter) ([]runDTO, error) {
 	runs := []runDTO{}
 	for _, m := range metas {
 		key := sc.runKey(m.Top)
-		if !sc.matchRunProject(key) || m.Started.Before(f.since) {
+		if !sc.selects(key) || m.Started.Before(f.since) {
 			continue
 		}
-		run, err := s.readRunDTOOf(m.ID, key)
+		run, err := readRunDTO(dir, m.ID, sc)
 		if err != nil {
 			slog.Warn("skipping unreadable judge run", "run", m.ID, "error", err)
 			continue
@@ -524,14 +662,4 @@ func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeData(w, a)
-}
-
-// topOf is the git top-level of root, which keys judge runs; root itself when
-// it is not in a repository.
-func topOf(root string) string {
-	out, err := exec.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		return root
-	}
-	return strings.TrimSpace(string(out))
 }

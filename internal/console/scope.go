@@ -2,6 +2,7 @@ package console
 
 import (
 	"fmt"
+	"net/http"
 	"path/filepath"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
@@ -12,6 +13,7 @@ import (
 // scope resolves events and judge runs to project keys for one request.
 type scope struct {
 	f       filter
+	list    []project.Project
 	keys    map[string]string // events.log project name -> project key
 	skipped map[string]bool
 	topKeys map[string]string
@@ -22,11 +24,11 @@ func (s *Server) newScope(f filter) (*scope, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing projects: %w", err)
 	}
-	cfg, err := engine.LoadGlobalDefaults()
+	cfg, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
 	if err != nil {
 		return nil, fmt.Errorf("loading global config: %w", err)
 	}
-	sc := &scope{f: f, keys: map[string]string{}, skipped: map[string]bool{}, topKeys: map[string]string{}}
+	sc := &scope{f: f, list: list, keys: map[string]string{}, skipped: map[string]bool{}, topKeys: map[string]string{}}
 	for _, p := range list {
 		sc.keys[p.Key] = p.Key
 		// Hooks log a repository without a remote by its folder name.
@@ -68,6 +70,62 @@ func (sc *scope) matchEvent(e events.Event) bool {
 	return !e.At.Before(sc.f.since)
 }
 
-func (sc *scope) matchRunProject(key string) bool {
+func (sc *scope) selects(key string) bool {
 	return sc.f.matchProject(key, sc.skipped[key])
+}
+
+type checkout struct {
+	key, name, root string
+}
+
+// selectedCheckouts is the first existing root of every non-skipped project f
+// selects, by project name. A project with no checkout left is left out.
+func (s *Server) selectedCheckouts(f filter) ([]checkout, error) {
+	sc, err := s.newScope(f)
+	if err != nil {
+		return nil, err
+	}
+	var out []checkout
+	for _, p := range sc.list {
+		if !sc.selects(p.Key) {
+			continue
+		}
+		root, ok := project.ExistingRoot(p)
+		if !ok {
+			continue
+		}
+		out = append(out, checkout{key: p.Key, name: p.Name, root: root})
+	}
+	return out, nil
+}
+
+// requireProject answers 400 unless key is a detected, non-skipped project
+// with a checkout on this machine, and returns that checkout.
+func (s *Server) requireProject(w http.ResponseWriter, key string) (string, bool) {
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "project is required")
+		return "", false
+	}
+	sc, err := s.newScope(filter{})
+	if err != nil {
+		serverError(w, "listing projects", err)
+		return "", false
+	}
+	for _, p := range sc.list {
+		if p.Key != key {
+			continue
+		}
+		if sc.skipped[key] {
+			writeError(w, http.StatusBadRequest, "project is skipped")
+			return "", false
+		}
+		root, ok := project.ExistingRoot(p)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "project has no checkout on this machine")
+			return "", false
+		}
+		return root, true
+	}
+	writeError(w, http.StatusBadRequest, "unknown project")
+	return "", false
 }

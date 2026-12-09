@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
-	"github.com/bluebear-io/angry-bear/internal/workspace"
+	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
 type sseMessage struct {
@@ -111,25 +112,20 @@ func appendTo(t *testing.T, path, text string) {
 const blockLine = "2026-01-02T03:04:05Z | proj | claude | abcd | Edit | /a.go | BLOCK | go\n"
 
 func TestStreamSendsSnapshotFirst(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	appendTo(t, events.LogPath(home), blockLine)
 	c := connectStream(t, s)
-	var snap struct {
-		Skills []json.RawMessage `json:"skills"`
-		Events []eventDTO        `json:"events"`
-		Runs   []json.RawMessage `json:"runs"`
-		Anger  angerDTO          `json:"anger"`
-	}
+	var snap map[string]any
 	if err := json.Unmarshal(c.expect(t, "snapshot"), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Events) != 1 || snap.Skills == nil || snap.Runs == nil {
-		t.Fatalf("snapshot = %+v", snap)
+	if len(snap) != 1 || snap["runs_dir_ready"] != true {
+		t.Fatalf("snapshot got %v, want only runs_dir_ready true", snap)
 	}
 }
 
 func TestStreamPushesNewEventLine(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
 	appendTo(t, events.LogPath(home), blockLine)
@@ -137,14 +133,14 @@ func TestStreamPushesNewEventLine(t *testing.T) {
 	if err := json.Unmarshal(c.expect(t, "event"), &ev); err != nil {
 		t.Fatal(err)
 	}
-	if !ev.Block || ev.Skill != "go" {
-		t.Fatalf("event = %+v", ev)
+	if !ev.Block || ev.Skill != "go" || ev.Key != "proj" {
+		t.Fatalf("event got %+v, want a go block of key proj", ev)
 	}
 	c.expect(t, "anger")
 }
 
 func TestStreamWaitsForCompleteLine(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
 	half := blockLine[:30]
@@ -159,7 +155,7 @@ func TestStreamWaitsForCompleteLine(t *testing.T) {
 }
 
 func TestStreamResetsOffsetWhenLogShrinks(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	appendTo(t, events.LogPath(home), blockLine+blockLine)
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
@@ -171,10 +167,10 @@ func TestStreamResetsOffsetWhenLogShrinks(t *testing.T) {
 }
 
 func TestStreamPushesRunEvents(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	runDir := filepath.Join(mustRunsDir(t, s), "r1")
 	appendTo(t, filepath.Join(runDir, "events.jsonl"), "")
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON("r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := connectStream(t, s)
@@ -195,12 +191,12 @@ func TestStreamPushesRunEvents(t *testing.T) {
 }
 
 func TestStreamAngerFollowsVerdict(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	runDir := filepath.Join(mustRunsDir(t, s), "r1")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON("r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := connectStream(t, s)
@@ -211,7 +207,7 @@ func TestStreamAngerFollowsVerdict(t *testing.T) {
 }
 
 func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	if _, err := os.Stat(mustRunsDir(t, s)); err == nil {
 		t.Fatal("runs dir should not exist yet")
 	}
@@ -221,7 +217,7 @@ func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON("r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var meta struct {
@@ -237,38 +233,46 @@ func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 	c.expect(t, "run_event")
 }
 
-func TestStreamPushesLoadedSkills(t *testing.T) {
-	s, _, root := newTestServer(t, nil)
-	skillDir := filepath.Join(root, ".claude", "skills", "git")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatal(err)
+func TestStreamSendsProjectsOnRecord(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	existing := t.TempDir()
+	cases := []struct {
+		name string
+		root string
+	}{
+		{"first project creates the registry", existing},
+		{"a recorded project is updated", existing},
+		{"another project joins", t.TempDir()},
 	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: git\ndescription: d\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p, err := workspace.Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.mu.Lock()
-	s.setCurrent(p)
-	s.mu.Unlock()
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
-	stateDir := s.project().StateDir
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+	for _, tc := range cases {
+		if err := project.Record(home, tc.root, "claude", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if m := c.next(t); m.name != "projects" {
+			t.Fatalf("%s: got %q (%s), want projects", tc.name, m.name, m.data)
+		}
+	}
+}
+
+func TestStreamReportsProjectsWithBrokenConfig(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	appendTo(t, filepath.Join(home, ".angry-bear", "config.json"), "{not json")
+	c := connectStream(t, s)
+	var snap struct {
+		RunsDirReady bool `json:"runs_dir_ready"`
+	}
+	if err := json.Unmarshal(c.expect(t, "snapshot"), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "s1.json"), []byte(`{"session_id":"s1","agent":"claude","invoked_skills":["git"]}`), 0o644); err != nil {
+	if snap.RunsDirReady {
+		t.Fatal("runs_dir_ready got true, want false with a malformed config.json")
+	}
+	if err := project.Record(home, t.TempDir(), "claude", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	var skills []skillDTO
-	if err := json.Unmarshal(c.expect(t, "skills"), &skills); err != nil {
-		t.Fatal(err)
-	}
-	if len(skills) != 1 || len(skills[0].LoadedBy) != 1 {
-		t.Fatalf("skills = %+v", skills)
-	}
+	c.expect(t, "projects")
 }
 
 func jsonString(v string) string {
@@ -277,7 +281,7 @@ func jsonString(v string) string {
 }
 
 func TestSnapshotIgnoresHalfWrittenLine(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	appendTo(t, events.LogPath(home), blockLine+blockLine[:len(blockLine)-4])
 	evs, err := s.eventDTOs(filter{}, defaultEventLimit)
 	if err != nil {
@@ -289,7 +293,7 @@ func TestSnapshotIgnoresHalfWrittenLine(t *testing.T) {
 }
 
 func TestCloseWaitsForWatcherLoop(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	h, err := s.streamHub()
 	if err != nil {
 		t.Fatal(err)
@@ -304,8 +308,10 @@ func TestCloseWaitsForWatcherLoop(t *testing.T) {
 	}
 }
 
-func runJSON(s *Server, id string) []byte {
-	return []byte(`{"id":` + jsonString(id) + `,"top":` + jsonString(s.top()) + `}`)
+const testTop = "/some/repo"
+
+func runJSON(id string) []byte {
+	return []byte(`{"id":` + jsonString(id) + `,"top":` + jsonString(testTop) + `}`)
 }
 
 func writeRunOf(t *testing.T, s *Server, id, top string) string {
@@ -321,43 +327,26 @@ func writeRunOf(t *testing.T, s *Server, id, top string) string {
 	return runDir
 }
 
-func TestRunsListOnlyTheCurrentProject(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
-	writeRunOf(t, s, "mine", s.top())
-	writeRunOf(t, s, "theirs", "/some/other/repo")
-	runs, err := s.runList(s.currentFilter())
-	if err != nil {
+func TestStreamSkipsSkippedProjectsRuns(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	if err := engine.SetSkipped(home, keyB, true); err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 || runs[0].ID != "mine" {
-		t.Fatalf("runs = %+v, want only mine", runs)
-	}
-}
-
-func TestStreamSkipsOtherProjectsRuns(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
-	theirsBefore := writeRunOf(t, s, "theirs-1", "/some/other/repo")
+	skippedBefore := writeRunOf(t, s, "skipped-1", keyB)
 	c := connectStream(t, s)
-	var snap struct {
-		Runs []runDTO `json:"runs"`
-	}
-	if err := json.Unmarshal(c.expect(t, "snapshot"), &snap); err != nil {
-		t.Fatal(err)
-	}
-	if len(snap.Runs) != 0 {
-		t.Fatalf("snapshot runs = %+v, want none", snap.Runs)
-	}
-	appendTo(t, filepath.Join(theirsBefore, "events.jsonl"), `{"type":"finding"}`+"\n")
-	theirsAfter := writeRunOf(t, s, "theirs-2", "/some/other/repo")
-	appendTo(t, filepath.Join(theirsAfter, "events.jsonl"), `{"type":"finding"}`+"\n")
-	mine := writeRunOf(t, s, "mine", s.top())
-	appendTo(t, filepath.Join(mine, "events.jsonl"), `{"type":"finding"}`+"\n")
+	c.expect(t, "snapshot")
+	appendTo(t, filepath.Join(skippedBefore, "events.jsonl"), `{"type":"finding"}`+"\n")
+	skippedAfter := writeRunOf(t, s, "skipped-2", keyB)
+	appendTo(t, filepath.Join(skippedAfter, "events.jsonl"), `{"type":"finding"}`+"\n")
+	kept := writeRunOf(t, s, "kept", keyA)
+	appendTo(t, filepath.Join(kept, "events.jsonl"), `{"type":"finding"}`+"\n")
 	var run runDTO
 	if err := json.Unmarshal(c.expect(t, "run"), &run); err != nil {
 		t.Fatal(err)
 	}
-	if run.ID != "mine" {
-		t.Fatalf("run = %s, want mine", run.ID)
+	if run.ID != "kept" || run.Project != keyA {
+		t.Fatalf("run got %s of %s, want kept of %s", run.ID, run.Project, keyA)
 	}
 	var re struct {
 		RunID string `json:"run_id"`
@@ -365,8 +354,8 @@ func TestStreamSkipsOtherProjectsRuns(t *testing.T) {
 	if err := json.Unmarshal(c.expect(t, "run_event"), &re); err != nil {
 		t.Fatal(err)
 	}
-	if re.RunID != "mine" {
-		t.Fatalf("run_event of %s, want mine", re.RunID)
+	if re.RunID != "kept" {
+		t.Fatalf("run_event got %s, want kept", re.RunID)
 	}
 }
 

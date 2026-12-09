@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,19 +36,19 @@ type hub struct {
 	done    chan struct{}
 	stopped chan struct{} // closed when loop returns
 
-	mu         sync.Mutex
-	clients    map[*client]struct{}
-	watching   map[string]bool
-	offsets    map[string]int64 // bytes already delivered; a missing file starts at 0
-	knownRuns  map[string]bool  // run id -> whether it belongs to the current project
-	lastSkills []skillDTO
+	mu           sync.Mutex
+	clients      map[*client]struct{}
+	watching     map[string]bool
+	offsets      map[string]int64  // bytes already delivered; a missing file starts at 0
+	runKeys      map[string]string // run id -> project key, once its run.json is read
+	projectFiles map[string]string // project.json path -> last content seen
 }
 
 // message formats one SSE message.
 func message(name string, v any) ([]byte, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encoding %s message: %w", name, err)
 	}
 	return fmt.Appendf(nil, "event: %s\ndata: %s\n\n", name, data), nil
 }
@@ -67,10 +66,10 @@ func (s *Server) streamHub() (*hub, error) {
 	h := &hub{
 		s: s, watcher: w, done: make(chan struct{}), stopped: make(chan struct{}),
 		clients: map[*client]struct{}{}, watching: map[string]bool{},
-		offsets: map[string]int64{}, knownRuns: map[string]bool{},
+		offsets: map[string]int64{}, runKeys: map[string]string{}, projectFiles: map[string]string{},
 	}
 	h.mu.Lock()
-	h.retarget()
+	h.start()
 	h.mu.Unlock()
 	go h.loop()
 	s.hub = h
@@ -111,49 +110,47 @@ func (h *hub) loop() {
 	}
 }
 
-// wantedDirs are the directories whose contents the stream reports.
-func (h *hub) wantedDirs(runs string) []string {
-	return []string{
-		filepath.Dir(h.s.eventsPath()),
-		h.s.project().StateDir,
-		runs,
-	}
+func (h *hub) reposDir() string {
+	return filepath.Join(h.s.opts.Home, ".angry-bear", "repos")
 }
 
-// retarget re-points the watches and resets what is known about runs and
-// offsets to what is on disk now. Callers hold h.mu.
-func (h *hub) retarget() {
-	h.offsets = map[string]int64{}
-	h.knownRuns = map[string]bool{}
+// start records what is on disk now, so only later changes are streamed, and
+// watches it. Callers hold h.mu.
+func (h *hub) start() {
 	if info, err := os.Stat(h.s.eventsPath()); err == nil {
 		h.offsets[h.s.eventsPath()] = info.Size()
 	}
+	h.projectFiles = h.readProjectFiles()
 	runsDir, err := h.s.runsDir()
 	if err != nil {
 		slog.Error("resolving judge runs dir", "error", err)
-		return
+	} else {
+		h.recordRuns(runsDir)
 	}
-	runs, err := os.ReadDir(runsDir)
-	if err != nil && !isNotExist(err) {
-		slog.Error("listing runs", "error", err)
+	h.syncWatches()
+}
+
+// recordRuns marks every complete run on disk as announced and every run's
+// events as delivered.
+func (h *hub) recordRuns(runsDir string) {
+	sc, err := h.s.newScope(filter{})
+	if err != nil {
+		slog.Error("resolving run projects", "error", err)
+		return
 	}
 	metas, err := judge.ListRuns(runsDir)
 	if err != nil {
-		slog.Error("listing runs", "error", err)
+		slog.Error("listing runs", "dir", runsDir, "error", err)
 	}
 	for _, m := range metas {
-		h.knownRuns[m.ID] = m.Top == h.s.top()
+		h.runKeys[m.ID] = sc.runKey(m.Top)
 	}
-	for _, e := range runs {
-		if !e.IsDir() {
-			continue
-		}
-		if info, err := os.Stat(filepath.Join(runsDir, e.Name(), "events.jsonl")); err == nil {
-			h.offsets[filepath.Join(runsDir, e.Name(), "events.jsonl")] = info.Size()
+	for _, dir := range subdirs(runsDir) {
+		path := filepath.Join(dir, "events.jsonl")
+		if info, err := os.Stat(path); err == nil {
+			h.offsets[path] = info.Size()
 		}
 	}
-	h.lastSkills = skillDTOs(h.s.project())
-	h.syncWatches()
 }
 
 // nearestExisting is dir, or its closest ancestor that exists.
@@ -170,24 +167,40 @@ func nearestExisting(dir string) string {
 	}
 }
 
-// syncWatches watches each wanted directory, or its nearest existing
-// ancestor until it appears, plus every run directory. Callers hold h.mu.
+// subdirs lists the directories directly inside dir.
+func subdirs(dir string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
+}
+
+// syncWatches watches the event log's directory, the project registry and
+// the judge runs dir, or each one's nearest existing ancestor until it
+// appears, plus every project and run directory. Callers hold h.mu.
 func (h *hub) syncWatches() {
+	parents := []string{filepath.Dir(h.s.eventsPath()), h.reposDir()}
 	runsDir, err := h.s.runsDir()
 	if err != nil {
 		slog.Error("resolving judge runs dir", "error", err)
-		return
+	} else {
+		parents = append(parents, runsDir)
 	}
 	for range 16 {
 		want := map[string]bool{}
-		for _, d := range h.wantedDirs(runsDir) {
+		for _, d := range parents {
 			want[nearestExisting(d)] = true
 		}
-		if ents, err := os.ReadDir(runsDir); err == nil {
-			for _, e := range ents {
-				if e.IsDir() {
-					want[filepath.Join(runsDir, e.Name())] = true
-				}
+		for _, d := range parents[1:] {
+			for _, sub := range subdirs(d) {
+				want[sub] = true
 			}
 		}
 		added := false
@@ -226,42 +239,53 @@ func (h *hub) handle(ev fsnotify.Event) {
 }
 
 // scan reads everything that changed without a notification reaching us:
-// the event log, new runs and the loaded skills. Callers hold h.mu.
+// the event log, the project registry and new runs. Callers hold h.mu.
 func (h *hub) scan() {
-	h.react(h.s.eventsPath())
-	h.skillsChanged()
+	h.eventsChanged()
+	h.projectsChanged()
 	runsDir, err := h.s.runsDir()
 	if err != nil {
 		slog.Error("resolving judge runs dir", "error", err)
 		return
 	}
-	ents, err := os.ReadDir(runsDir)
+	sc, err := h.s.newScope(filter{})
 	if err != nil {
+		slog.Error("resolving run projects", "error", err)
 		return
 	}
-	for _, e := range ents {
-		if e.IsDir() {
-			h.runChanged(e.Name())
-		}
+	for _, dir := range subdirs(runsDir) {
+		h.runChanged(runsDir, filepath.Base(dir), sc)
 	}
 }
 
 // react handles a change to one path. Callers hold h.mu.
 func (h *hub) react(path string) {
-	runs, err := h.s.runsDir()
-	if err != nil {
-		slog.Error("resolving judge runs dir", "error", err)
-		return
-	}
 	switch {
 	case path == h.s.eventsPath():
 		h.eventsChanged()
-	case filepath.Dir(path) == h.s.project().StateDir && strings.HasSuffix(path, ".json"):
-		h.skillsChanged()
-	case filepath.Dir(filepath.Dir(path)) == runs:
-		if base := filepath.Base(path); base == "run.json" || base == "events.jsonl" {
-			h.runChanged(filepath.Base(filepath.Dir(path)))
+	case filepath.Dir(filepath.Dir(path)) == h.reposDir():
+		if filepath.Base(path) == project.FileName {
+			h.projectsChanged()
 		}
+	default:
+		base := filepath.Base(path)
+		if base != "run.json" && base != "events.jsonl" {
+			return
+		}
+		runsDir, err := h.s.runsDir()
+		if err != nil {
+			slog.Error("resolving judge runs dir", "error", err)
+			return
+		}
+		if filepath.Dir(filepath.Dir(path)) != runsDir {
+			return
+		}
+		sc, err := h.s.newScope(filter{})
+		if err != nil {
+			slog.Error("resolving run projects", "error", err)
+			return
+		}
+		h.runChanged(runsDir, filepath.Base(filepath.Dir(path)), sc)
 	}
 }
 
@@ -307,51 +331,79 @@ func (h *hub) newLines(path string) [][]byte {
 }
 
 func (h *hub) eventsChanged() {
+	lines := h.newLines(h.s.eventsPath())
+	if len(lines) == 0 {
+		return
+	}
+	sc, err := h.s.newScope(filter{})
+	if err != nil {
+		slog.Error("resolving event projects", "error", err)
+		return
+	}
 	sent := false
-	for _, l := range h.newLines(h.s.eventsPath()) {
+	for _, l := range lines {
 		e, ok := events.Parse(string(l), 0)
 		if !ok {
 			continue
 		}
-		h.send("event", toEventDTO(e))
+		key := sc.eventKey(e.Project)
+		if sc.skipped[key] {
+			continue
+		}
+		h.send("event", toEventDTO(e, key))
 		sent = true
 	}
 	if sent {
-		h.sendAnger()
+		h.send("anger", struct{}{})
 	}
 }
 
-func (h *hub) skillsChanged() {
-	cur := skillDTOs(h.s.project())
-	if reflect.DeepEqual(cur, h.lastSkills) {
-		return
-	}
-	h.lastSkills = cur
-	h.send("skills", cur)
-}
-
-func (h *hub) runChanged(id string) {
-	runsDir, err := h.s.runsDir()
+// readProjectFiles reads every project.json in the registry.
+func (h *hub) readProjectFiles() map[string]string {
+	paths, err := filepath.Glob(filepath.Join(h.reposDir(), "*", project.FileName))
 	if err != nil {
-		slog.Error("resolving judge runs dir", "error", err)
+		slog.Error("listing project files", "error", err)
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(paths))
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			slog.Warn("reading project file", "path", p, "error", err)
+			continue
+		}
+		out[p] = string(data)
+	}
+	return out
+}
+
+// projectsChanged tells clients to refetch projects when a project.json was
+// added, removed or rewritten since the last look.
+func (h *hub) projectsChanged() {
+	cur := h.readProjectFiles()
+	if maps.Equal(cur, h.projectFiles) {
 		return
 	}
-	dir := filepath.Join(runsDir, id)
-	ours, known := h.knownRuns[id]
+	h.projectFiles = cur
+	h.send("projects", struct{}{})
+}
+
+func (h *hub) runChanged(runsDir, id string, sc *scope) {
+	key, known := h.runKeys[id]
 	if !known {
 		// Until run.json is complete the run is not announced; the next write retries.
-		run, err := h.s.readRunDTO(id)
+		run, err := readRunDTO(runsDir, id, sc)
 		if err != nil {
 			return
 		}
-		ours = run.Top == h.s.top()
-		h.knownRuns[id] = ours
-		if ours {
+		key = run.Project
+		h.runKeys[id] = key
+		if !sc.skipped[key] {
 			h.send("run", run)
 		}
 	}
-	lines := h.newLines(filepath.Join(dir, "events.jsonl"))
-	if !ours {
+	lines := h.newLines(filepath.Join(runsDir, id, "events.jsonl"))
+	if sc.skipped[key] {
 		return
 	}
 	verdict := false
@@ -365,34 +417,15 @@ func (h *hub) runChanged(id string) {
 		verdict = verdict || e.Type == judge.EventVerdict
 	}
 	if verdict {
-		h.sendAnger()
+		h.send("anger", struct{}{})
 		// The run's summary changes with its verdict; listing views follow it.
-		h.sendRun(id)
+		run, err := readRunDTO(runsDir, id, sc)
+		if err != nil {
+			slog.Error("reading judge run", "run", id, "error", err)
+			return
+		}
+		h.send("run", run)
 	}
-}
-
-func (h *hub) sendRun(id string) {
-	run, err := h.s.readRunDTO(id)
-	if err != nil {
-		slog.Error("reading judge run", "run", id, "error", err)
-		return
-	}
-	h.send("run", run)
-}
-
-// currentFilter selects the current project until the stream follows the
-// console's filters.
-func (s *Server) currentFilter() filter {
-	return filter{projects: map[string]bool{project.KeyOf(s.top()): true}, agents: map[string]bool{}}
-}
-
-func (h *hub) sendAnger() {
-	a, err := h.s.computeAnger(h.s.currentFilter())
-	if err != nil {
-		slog.Error("computing anger", "error", err)
-		return
-	}
-	h.send("anger", a)
 }
 
 func (h *hub) send(name string, v any) {
@@ -416,27 +449,19 @@ func (h *hub) broadcast(msg []byte) {
 	}
 }
 
+// snapshot says whether the judge runs dir resolves; clients refetch
+// everything else through the filtered endpoints.
 func (h *hub) snapshot() ([]byte, error) {
-	evs, err := h.s.eventDTOs(filter{}, defaultEventLimit)
+	_, err := h.s.runsDir()
 	if err != nil {
-		return nil, fmt.Errorf("reading events: %w", err)
+		slog.Error("resolving judge runs dir", "error", err)
 	}
-	runs, err := h.s.runList(h.s.currentFilter())
-	if err != nil {
-		return nil, fmt.Errorf("listing judge runs: %w", err)
-	}
-	a, err := h.s.computeAnger(h.s.currentFilter())
-	if err != nil {
-		return nil, err
-	}
-	return message("snapshot", map[string]any{
-		"skills": skillDTOs(h.s.project()), "events": evs, "runs": runs, "anger": a,
-	})
+	return message("snapshot", map[string]bool{"runs_dir_ready": err == nil})
 }
 
-// join registers a client whose first message is a snapshot. Anything the
-// watcher has not reported yet is read first, so the snapshot and the deltas
-// that follow neither overlap nor leave a gap.
+// join registers a client whose first message is a snapshot. Changes the
+// watcher has not reported yet are broadcast first, so the deltas this client
+// receives all come after its snapshot.
 func (h *hub) join() (*client, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

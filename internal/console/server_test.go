@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/project"
+	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 const (
@@ -24,17 +26,16 @@ const (
 	testOrigin = "http://127.0.0.1:4321"
 )
 
-func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string, string) {
+func newTestServer(t *testing.T, dist fstest.MapFS) (*Server, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	root := t.TempDir()
-	s, err := New(Options{Home: home, Root: root, Token: testToken, Origin: testOrigin, Dist: dist,
+	s, err := New(Options{Home: home, Token: testToken, Origin: testOrigin, Dist: dist,
 		HookHealth: func() map[string]bool { return map[string]bool{"claude": true} }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, home, root
+	return s, home
 }
 
 func do(t *testing.T, s *Server, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -54,7 +55,7 @@ var authed = map[string]string{"X-Angry-Bear-Token": testToken, "Origin": testOr
 const ruleJSON = `{"destination":"machine","rule":{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}}`
 
 func TestMutationNeedsToken(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	rec := do(t, s, "POST", "/api/rules", ruleJSON, map[string]string{"Origin": testOrigin})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
@@ -62,7 +63,7 @@ func TestMutationNeedsToken(t *testing.T) {
 }
 
 func TestMutationRejectsForeignOrigin(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	rec := do(t, s, "POST", "/api/rules", ruleJSON,
 		map[string]string{"X-Angry-Bear-Token": testToken, "Origin": "https://evil.example"})
 	if rec.Code != http.StatusForbidden {
@@ -71,7 +72,7 @@ func TestMutationRejectsForeignOrigin(t *testing.T) {
 }
 
 func TestMutationAcceptsLocalhostOrigin(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	for origin, want := range map[string]int{
 		"http://127.0.0.1:4321":  http.StatusOK,
 		"http://localhost:4321":  http.StatusOK,
@@ -85,55 +86,128 @@ func TestMutationAcceptsLocalhostOrigin(t *testing.T) {
 	}
 }
 
-func TestRulesRoundTrip(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
-	rec := do(t, s, "POST", "/api/rules", ruleJSON, authed)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body)
+// recordRepo records a hook run in a fresh directory without a remote and
+// returns that root and its project key.
+func recordRepo(t *testing.T, home string) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := project.Record(home, root, "claude", time.Now()); err != nil {
+		t.Fatal(err)
 	}
-	rec = do(t, s, "GET", "/api/rules", "", nil)
+	return root, project.KeyOf(root)
+}
+
+type rulesGroup struct {
+	Project string `json:"project"`
+	Rules   []struct {
+		Index int    `json:"index"`
+		Tool  string `json:"tool"`
+		Skill string `json:"skill"`
+	} `json:"rules"`
+}
+
+func decodeRulesGroup(t *testing.T, rec *httptest.ResponseRecorder) rulesGroup {
+	t.Helper()
 	var got struct {
-		Data []struct {
-			Index int    `json:"index"`
-			Skill string `json:"skill"`
-		} `json:"data"`
+		Data rulesGroup `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	return got.Data
+}
+
+func getRules(t *testing.T, s *Server, query string) []rulesGroup {
+	t.Helper()
+	rec := do(t, s, "GET", "/api/rules"+query, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/rules%s = %d: %s", query, rec.Code, rec.Body)
+	}
+	var got struct {
+		Data []rulesGroup `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Data) != 1 || got.Data[0].Skill != "go-standards" {
-		t.Fatalf("rules = %+v", got.Data)
+	return got.Data
+}
+
+func TestRulesRoundTrip(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	_, key := recordRepo(t, home)
+	q := "?project=" + url.QueryEscape(key)
+	rec := do(t, s, "POST", "/api/rules", ruleJSONFor(key), authed)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body)
 	}
-	p := s.project()
-	data, err := os.ReadFile(p.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
+	if got := decodeRulesGroup(t, rec); got.Project != key || len(got.Rules) != 1 || got.Rules[0].Skill != "go-standards" {
+		t.Fatalf("POST response = %+v, want one go-standards rule of %s", got, key)
 	}
-	var cfg engine.Config
-	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Tools) != 1 {
-		t.Fatalf("config on disk = %s (%v)", data, err)
+	groups := getRules(t, s, q)
+	if len(groups) != 1 || len(groups[0].Rules) != 1 {
+		t.Fatalf("GET rules = %+v, want one rule", groups)
 	}
 
-	rec = do(t, s, "PUT", "/api/rules/0", `{"destination":"machine","rule":{"tool":"Write","path":"**","skill":"x","agent":"*"}}`, authed)
+	body := `{"destination":"machine","rule":{"tool":"Write","path":"**","skill":"x","agent":"*"}}`
+	rec = do(t, s, "PUT", "/api/rules/0"+q, body, authed)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body)
 	}
-	if got := s.project().Config.Tools[0].Tool; got != "Write" {
-		t.Fatalf("tool after PUT = %q", got)
+	if got := decodeRulesGroup(t, rec).Rules[0].Tool; got != "Write" {
+		t.Fatalf("tool after PUT: got %q, want Write", got)
 	}
-	if rec = do(t, s, "DELETE", "/api/rules/5", `{"destination":"machine"}`, authed); rec.Code != http.StatusNotFound {
+	if rec = do(t, s, "DELETE", "/api/rules/5"+q, `{"destination":"machine"}`, authed); rec.Code != http.StatusNotFound {
 		t.Fatalf("DELETE out of range = %d, want 404", rec.Code)
 	}
-	if rec = do(t, s, "DELETE", "/api/rules/0", `{"destination":"machine"}`, authed); rec.Code != http.StatusOK {
+	rec = do(t, s, "DELETE", "/api/rules/0"+q, `{"destination":"machine"}`, authed)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d: %s", rec.Code, rec.Body)
 	}
-	if n := len(s.project().Config.Tools); n != 0 {
-		t.Fatalf("rules after DELETE = %d", n)
+	if n := len(decodeRulesGroup(t, rec).Rules); n != 0 {
+		t.Fatalf("rules after DELETE: got %d, want 0", n)
+	}
+}
+
+func ruleJSONFor(key string) string {
+	return `{"project":` + jsonString(key) + `,"destination":"machine","rule":{"tool":"Edit","path":"**/*.go","skill":"go-standards","agent":"*"}}`
+}
+
+func TestAddRuleNeedsKnownProject(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	_, known := recordRepo(t, home)
+	_, skipped := recordRepo(t, home)
+	if err := engine.SetSkipped(home, skipped, true); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"missing project", ruleJSON, http.StatusBadRequest},
+		{"unknown project", ruleJSONFor("acme/nope"), http.StatusBadRequest},
+		{"skipped project", ruleJSONFor(skipped), http.StatusBadRequest},
+		{"known project", ruleJSONFor(known), http.StatusOK},
+	}
+	for _, c := range cases {
+		rec := do(t, s, "POST", "/api/rules", c.body, authed)
+		if rec.Code != c.want {
+			t.Errorf("%s: got %d (%s), want %d", c.name, rec.Code, rec.Body, c.want)
+		}
+	}
+	for _, path := range []string{"/api/rules/0", "/api/rules/0?project=acme%2Fnope"} {
+		if rec := do(t, s, "DELETE", path, `{"destination":"machine"}`, authed); rec.Code != http.StatusBadRequest {
+			t.Errorf("DELETE %s: got %d, want 400", path, rec.Code)
+		}
+	}
+	groups := getRules(t, s, "")
+	if len(groups) != 1 || groups[0].Project != known || len(groups[0].Rules) != 1 {
+		t.Errorf("rules of all projects = %+v, want only %s with one rule", groups, known)
 	}
 }
 
 func TestRunsEmptyWhenJudgeNeverRan(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	rec := do(t, s, "GET", "/api/judge/runs", "", nil)
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"data":[]}` {
 		t.Fatalf("got %d %q", rec.Code, rec.Body)
@@ -141,7 +215,7 @@ func TestRunsEmptyWhenJudgeNeverRan(t *testing.T) {
 }
 
 func TestRunRejectsPathTraversal(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	rec := do(t, s, "GET", "/api/judge/runs/..%2F..", "", nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
@@ -149,7 +223,7 @@ func TestRunRejectsPathTraversal(t *testing.T) {
 }
 
 func TestEventsReadAndClear(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	dir := filepath.Join(home, ".angry-bear")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -179,7 +253,7 @@ func TestClientRouteServesIndex(t *testing.T) {
 		"index.html":    {Data: []byte("<html>console</html>")},
 		"assets/app.js": {Data: []byte("js")},
 	}
-	s, _, _ := newTestServer(t, dist)
+	s, _ := newTestServer(t, dist)
 	rec := do(t, s, "GET", "/judge/abc", "", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "console") {
 		t.Fatalf("got %d %q", rec.Code, rec.Body)
@@ -197,7 +271,7 @@ func TestClientRouteServesIndex(t *testing.T) {
 }
 
 func TestMissingBuildIs404(t *testing.T) {
-	s, _, _ := newTestServer(t, fstest.MapFS{".gitkeep": {}})
+	s, _ := newTestServer(t, fstest.MapFS{".gitkeep": {}})
 	rec := do(t, s, "GET", "/", "", nil)
 	body, _ := io.ReadAll(rec.Body)
 	if rec.Code != http.StatusNotFound || !strings.Contains(string(body), "web build") {
@@ -206,13 +280,13 @@ func TestMissingBuildIs404(t *testing.T) {
 }
 
 func TestAngerCountsRecentBlocks(t *testing.T) {
-	s, home, root := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	dir := filepath.Join(home, ".angry-bear")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Format(time.RFC3339)
-	line := at + " | " + filepath.Base(root) + " | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
+	line := at + " | proj | claude | abcd | Edit | main.go | BLOCK | go-standards\n"
 	if err := os.WriteFile(filepath.Join(dir, "events.log"), []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +300,7 @@ func TestAngerCountsRecentBlocks(t *testing.T) {
 }
 
 func TestRejectsForeignHost(t *testing.T) {
-	s, _, _ := newTestServer(t, fstest.MapFS{"index.html": {Data: []byte("x")}})
+	s, _ := newTestServer(t, fstest.MapFS{"index.html": {Data: []byte("x")}})
 	for path, want := range map[string]int{"/api/events": 200, "/": 200} {
 		for host, code := range map[string]int{"127.0.0.1:4321": want, "localhost:4321": want, "evil.example:4321": 403, "127.0.0.1:9999": 403} {
 			req := httptest.NewRequest("GET", path, nil)
@@ -241,7 +315,8 @@ func TestRejectsForeignHost(t *testing.T) {
 }
 
 func TestRuleEditsNeedDestinationAndWriteIt(t *testing.T) {
-	_, _, root := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
+	root, key := recordRepo(t, home)
 	repoFile := filepath.Join(root, ".angry-bear", "skill_enforcement.json")
 	if err := os.MkdirAll(filepath.Dir(repoFile), 0o755); err != nil {
 		t.Fatal(err)
@@ -250,18 +325,14 @@ func TestRuleEditsNeedDestinationAndWriteIt(t *testing.T) {
 	if err := os.WriteFile(repoFile, []byte(repoRules), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := New(Options{Home: t.TempDir(), Root: root, Token: testToken, Origin: testOrigin,
-		HookHealth: func() map[string]bool { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec := do(t, s2, "DELETE", "/api/rules/0", "", authed); rec.Code != http.StatusBadRequest {
+	path := "/api/rules/0?project=" + url.QueryEscape(key)
+	if rec := do(t, s, "DELETE", path, "", authed); rec.Code != http.StatusBadRequest {
 		t.Fatalf("no body = %d, want 400", rec.Code)
 	}
-	if rec := do(t, s2, "DELETE", "/api/rules/0", `{"destination":"nowhere"}`, authed); rec.Code != http.StatusBadRequest {
+	if rec := do(t, s, "DELETE", path, `{"destination":"nowhere"}`, authed); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad destination = %d, want 400", rec.Code)
 	}
-	if rec := do(t, s2, "DELETE", "/api/rules/0", `{"destination":"repo"}`, authed); rec.Code != http.StatusOK {
+	if rec := do(t, s, "DELETE", path, `{"destination":"repo"}`, authed); rec.Code != http.StatusOK {
 		t.Fatalf("DELETE = %d: %s", rec.Code, rec.Body)
 	}
 	data, err := os.ReadFile(repoFile)
@@ -299,7 +370,7 @@ func recordProjects(t *testing.T, home string) (string, string) {
 }
 
 func TestGetProjectsListsDetected(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, keyB := recordProjects(t, home)
 	if err := engine.SetSkipped(home, keyB, true); err != nil {
 		t.Fatal(err)
@@ -328,7 +399,7 @@ func TestGetProjectsListsDetected(t *testing.T) {
 }
 
 func TestSkipRequiresTokenAndKnownKey(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, _ := recordProjects(t, home)
 	body := `{"key":"` + keyA + `","skipped":true}`
 	if rec := do(t, s, "PUT", "/api/projects/skip", body, map[string]string{"Origin": testOrigin}); rec.Code != http.StatusForbidden {
@@ -367,7 +438,7 @@ func TestSkipRequiresTokenAndKnownKey(t *testing.T) {
 }
 
 func TestAgentsLiveAndIdle(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	recordProjects(t, home)
 	rec := do(t, s, "GET", "/api/agents", "", nil)
 	if rec.Code != http.StatusOK {
@@ -427,7 +498,7 @@ func getEvents(t *testing.T, s *Server, query string) eventsResponse {
 }
 
 func TestEventsFilteredByProjectAgentRange(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, keyB := recordProjects(t, home)
 	nameA, nameB := filepath.Base(keyA), filepath.Base(keyB)
 	now := time.Now()
@@ -465,7 +536,7 @@ func TestEventsFilteredByProjectAgentRange(t *testing.T) {
 }
 
 func TestSkippedProjectEventsHidden(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, keyB := recordProjects(t, home)
 	if err := engine.SetSkipped(home, keyB, true); err != nil {
 		t.Fatal(err)
@@ -482,7 +553,7 @@ func TestSkippedProjectEventsHidden(t *testing.T) {
 }
 
 func TestAngerFilteredByProjectAndAgent(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, keyB := recordProjects(t, home)
 	now := time.Now()
 	writeEventLog(t, home,
@@ -515,7 +586,7 @@ func TestAngerFilteredByProjectAndAgent(t *testing.T) {
 }
 
 func TestRunsFilteredByProject(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, keyB := recordProjects(t, home)
 	writeRunOf(t, s, "run-a", keyA)
 	writeRunOf(t, s, "run-b", keyB)
@@ -553,7 +624,7 @@ func TestRunsFilteredByProject(t *testing.T) {
 }
 
 func TestRunsFilteredBySince(t *testing.T) {
-	s, home, _ := newTestServer(t, nil)
+	s, home := newTestServer(t, nil)
 	keyA, _ := recordProjects(t, home)
 	dir := writeRunOf(t, s, "old", keyA)
 	meta := `{"id":"old","top":` + jsonString(keyA) + `,"started":"` + time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339) + `"}`
@@ -567,5 +638,221 @@ func TestRunsFilteredBySince(t *testing.T) {
 	rec = do(t, s, "GET", "/api/judge/runs?range=7d", "", nil)
 	if !strings.Contains(rec.Body.String(), `"id":"old"`) {
 		t.Fatalf("7d runs = %s, want old", rec.Body)
+	}
+}
+
+func gitRepoWithRemote(t *testing.T, remote string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", remote}} {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func writeSkill(t *testing.T, root, name string) {
+	t.Helper()
+	dir := filepath.Join(root, ".claude", "skills", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: d\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func markLoaded(t *testing.T, root, agent, skill string) {
+	t.Helper()
+	p, err := workspace.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(p.StateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"session_id":"s-` + agent + `","agent":"` + agent + `","invoked_skills":["` + skill + `"]}`
+	if err := os.WriteFile(filepath.Join(p.StateDir, "s-"+agent+".json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type skillsGroup struct {
+	Project string     `json:"project"`
+	Name    string     `json:"name"`
+	Skills  []skillDTO `json:"skills"`
+}
+
+func TestSkillsGroupedByProject(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	now := time.Now()
+	gone := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	kept := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	for _, root := range []string{gone, kept} {
+		if err := project.Record(home, root, "claude", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, kept, "widgets-style")
+	markLoaded(t, kept, "claude", "widgets-style")
+
+	plain, plainKey := recordRepo(t, home)
+	writeSkill(t, plain, "plain-skill")
+
+	deleted, _ := recordRepo(t, home)
+	if err := os.RemoveAll(deleted); err != nil {
+		t.Fatal(err)
+	}
+	_, skippedKey := recordRepo(t, home)
+	if err := engine.SetSkipped(home, skippedKey, true); err != nil {
+		t.Fatal(err)
+	}
+
+	type want struct {
+		project  string
+		skill    string
+		loadedBy []string
+	}
+	cases := []struct {
+		name  string
+		query string
+		want  []want
+	}{
+		{"all projects with a checkout, by name", "", []want{
+			{plainKey, "plain-skill", []string{}},
+			{"acme/widgets", "widgets-style", []string{"claude"}},
+		}},
+		{"one project", "?project=" + url.QueryEscape(plainKey), []want{{plainKey, "plain-skill", []string{}}}},
+		{"agent narrows loaded_by", "?agent=cursor", []want{
+			{plainKey, "plain-skill", []string{}},
+			{"acme/widgets", "widgets-style", []string{}},
+		}},
+		{"skipped project hidden even when selected", "?project=" + url.QueryEscape(skippedKey), nil},
+	}
+	for _, c := range cases {
+		rec := do(t, s, "GET", "/api/skills"+c.query, "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", c.name, rec.Code, rec.Body)
+		}
+		var got struct {
+			Data []skillsGroup `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		var flat []want
+		for _, g := range got.Data {
+			for _, sk := range g.Skills {
+				flat = append(flat, want{g.Project, sk.Name, sk.LoadedBy})
+			}
+		}
+		if len(flat) != len(c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, flat, c.want)
+			continue
+		}
+		for i := range flat {
+			if flat[i].project != c.want[i].project || flat[i].skill != c.want[i].skill || !slices.Equal(flat[i].loadedBy, c.want[i].loadedBy) {
+				t.Errorf("%s: got %+v, want %+v", c.name, flat, c.want)
+				break
+			}
+		}
+	}
+}
+
+type settingsResponse struct {
+	Data struct {
+		Settings      engine.GlobalConfig `json:"settings"`
+		EditableLevel string              `json:"editable_level"`
+	} `json:"data"`
+}
+
+func TestSettingsLevels(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	rootA, keyA := recordRepo(t, home)
+	_, keyB := recordRepo(t, home)
+	if err := engine.SetSkipped(home, keyB, true); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, filepath.Join(rootA, ".angry-bear", "config.json"), `{"default_agent":"cursor"}`)
+	qA := "?project=" + url.QueryEscape(keyA)
+	qBoth := qA + "&project=" + url.QueryEscape(keyB)
+
+	cases := []struct {
+		name         string
+		query        string
+		wantLevel    string
+		wantAgent    string
+		wantPutCode  int
+		putAgent     string
+		writtenAt    string
+		keepsSkipped bool
+	}{
+		{"no project edits the machine defaults", "", "global", "*", http.StatusOK, "claude",
+			filepath.Join(home, ".angry-bear", "config.json"), true},
+		{"one project edits its own config", qA, "project", "cursor", http.StatusOK, "codex",
+			filepath.Join(rootA, ".angry-bear", "config.json"), false},
+		{"several projects are read-only", qBoth, "none", "claude", http.StatusBadRequest, "", "", false},
+	}
+	for _, c := range cases {
+		rec := do(t, s, "GET", "/api/settings"+c.query, "", nil)
+		var got settingsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: decoding %s: %v", c.name, rec.Body, err)
+		}
+		if got.Data.EditableLevel != c.wantLevel || got.Data.Settings.DefaultAgent != c.wantAgent {
+			t.Errorf("%s: GET got level %q agent %q, want %q %q", c.name, got.Data.EditableLevel, got.Data.Settings.DefaultAgent, c.wantLevel, c.wantAgent)
+		}
+		edited := got.Data.Settings
+		edited.DefaultAgent = c.putAgent
+		edited.SkippedProjects = nil
+		body, err := json.Marshal(edited)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec = do(t, s, "PUT", "/api/settings"+c.query, string(body), authed)
+		if rec.Code != c.wantPutCode {
+			t.Fatalf("%s: PUT got %d (%s), want %d", c.name, rec.Code, rec.Body, c.wantPutCode)
+		}
+		if c.writtenAt == "" {
+			continue
+		}
+		data, err := os.ReadFile(c.writtenAt)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var onDisk engine.GlobalConfig
+		if err := json.Unmarshal(data, &onDisk); err != nil {
+			t.Fatal(err)
+		}
+		if onDisk.DefaultAgent != c.putAgent {
+			t.Errorf("%s: %s default_agent got %q, want %q", c.name, c.writtenAt, onDisk.DefaultAgent, c.putAgent)
+		}
+		if c.keepsSkipped && !slices.Contains(onDisk.SkippedProjects, keyB) {
+			t.Errorf("%s: %s skipped_projects got %v, want it to keep %s", c.name, c.writtenAt, onDisk.SkippedProjects, keyB)
+		}
+	}
+	if rec := do(t, s, "GET", "/api/settings?project=acme%2Fnope", "", nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown project: got %d, want 400", rec.Code)
+	}
+}
+
+func TestMachineConfigReadFromConsoleHome(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	_, key := recordRepo(t, home)
+	if err := engine.SetSkipped(home, key, true); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	var got projectsResponse
+	if err := json.Unmarshal(do(t, s, "GET", "/api/projects", "", nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Data) != 1 || !got.Data[0].Skipped {
+		t.Errorf("projects got %+v, want %s skipped by the console home's config", got.Data, key)
 	}
 }

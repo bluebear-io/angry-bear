@@ -11,14 +11,11 @@ import (
 	"net/url"
 	"os"
 	"sync"
-
-	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 // Options configures a Server.
 type Options struct {
 	Home string // user home; holds ~/.angry-bear/events.log
-	Root string // project root the console opens on
 	// Token must accompany every mutating request in X-Angry-Bear-Token.
 	Token string
 	// Origin is the server's own origin, e.g. "http://127.0.0.1:4321"; every
@@ -33,22 +30,22 @@ type Options struct {
 	HookHealth func() map[string]bool
 }
 
-// Server is the console's HTTP handler and the project it is showing.
+// Server is the console's HTTP handler.
 type Server struct {
 	opts    Options
 	proxy   *httputil.ReverseProxy
 	hosts   map[string]bool
 	origins map[string]bool
 
-	mu     sync.RWMutex
-	cur    *workspace.Project
-	topDir string // git top-level of cur.Root; keys judge runs
+	// editMu serialises writes to rules and config files, which are
+	// read-modify-write.
+	editMu sync.Mutex
 
 	hubMu sync.Mutex
 	hub   *hub // started by the first stream
 }
 
-// New loads the project at opts.Root and returns a server for it.
+// New returns a server over every project angry-bear hooks have run in.
 func New(opts Options) (*Server, error) {
 	if opts.Token == "" || opts.Origin == "" {
 		return nil, errors.New("console: Token and Origin are required")
@@ -56,12 +53,8 @@ func New(opts Options) (*Server, error) {
 	if opts.HookHealth == nil {
 		return nil, errors.New("console: HookHealth is required")
 	}
-	if opts.Home == "" || opts.Root == "" {
-		return nil, errors.New("console: Home and Root are required")
-	}
-	p, err := workspace.Load(opts.Root)
-	if err != nil {
-		return nil, fmt.Errorf("loading project: %w", err)
+	if opts.Home == "" {
+		return nil, errors.New("console: Home is required")
 	}
 	hosts, err := allowedHosts(opts.Origin)
 	if err != nil {
@@ -72,7 +65,6 @@ func New(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("console: invalid Origin %q", opts.Origin)
 	}
 	s := &Server{opts: opts, hosts: hosts, origins: origins}
-	s.setCurrent(p)
 	if opts.DevProxy != "" {
 		target, err := url.Parse(opts.DevProxy)
 		if err != nil || target.Host == "" {
@@ -81,24 +73,6 @@ func New(opts Options) (*Server, error) {
 		s.proxy = httputil.NewSingleHostReverseProxy(target)
 	}
 	return s, nil
-}
-
-func (s *Server) project() *workspace.Project {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cur
-}
-
-func (s *Server) top() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.topDir
-}
-
-// setCurrent makes p the current project; the caller holds s.mu, or owns s.
-func (s *Server) setCurrent(p *workspace.Project) {
-	s.cur = p
-	s.topDir = topOf(p.Root)
 }
 
 // Handler returns the server's routes.

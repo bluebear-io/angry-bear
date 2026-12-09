@@ -1,8 +1,9 @@
 package console
 
 import (
+	"fmt"
+
 	"github.com/bluebear-io/angry-bear/internal/judge"
-	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
 // runSummary is a run's outcome as the judge decides it: Refused comes from
@@ -48,23 +49,11 @@ func summarizeRun(meta judge.RunMeta, evs []judge.RunEvent) runSummary {
 	return sum
 }
 
-func (s *Server) readRunDTO(id string) (runDTO, error) {
-	return s.readRunDTOOf(id, "")
-}
-
-// readRunDTOOf reads run id; key is its project key, resolved from the run's
-// top when empty.
-func (s *Server) readRunDTOOf(id, key string) (runDTO, error) {
-	dir, err := s.runsDir()
-	if err != nil {
-		return runDTO{}, err
-	}
+// readRunDTO reads run id from the runs dir, keyed by the project of its top.
+func readRunDTO(dir, id string, sc *scope) (runDTO, error) {
 	meta, evs, err := judge.ReadRun(dir, id)
 	if err != nil {
-		return runDTO{}, err
+		return runDTO{}, fmt.Errorf("reading run %s: %w", id, err)
 	}
-	if key == "" {
-		key = project.KeyOf(meta.Top)
-	}
-	return runDTO{RunMeta: meta, Project: key, Summary: summarizeRun(meta, evs)}, nil
+	return runDTO{RunMeta: meta, Project: sc.runKey(meta.Top), Summary: summarizeRun(meta, evs)}, nil
 }

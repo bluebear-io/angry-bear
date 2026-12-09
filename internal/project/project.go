@@ -16,7 +16,8 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/engine"
 )
 
-const fileName = "project.json"
+// FileName is the registry file of one project.
+const FileName = "project.json"
 
 // Project is one repository, identified by its remote slug or, without a
 // remote, by its path.
@@ -53,7 +54,7 @@ func dirOf(home, key string) string {
 func Record(home, root, agent string, at time.Time) error {
 	key := KeyOf(root)
 	dir := dirOf(home, key)
-	path := filepath.Join(dir, fileName)
+	path := filepath.Join(dir, FileName)
 
 	p := Project{Key: key, Name: nameOf(key)}
 	data, err := os.ReadFile(path)
@@ -110,7 +111,7 @@ func nameOf(key string) string {
 // List returns every recorded project sorted by name. A corrupt project file
 // is logged and skipped.
 func List(home string) ([]Project, error) {
-	paths, err := filepath.Glob(filepath.Join(home, ".angry-bear", "repos", "*", fileName))
+	paths, err := filepath.Glob(filepath.Join(home, ".angry-bear", "repos", "*", FileName))
 	if err != nil {
 		return nil, fmt.Errorf("listing project files: %w", err)
 	}

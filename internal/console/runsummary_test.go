@@ -77,7 +77,7 @@ func withCost(e judge.RunEvent, cost float64) judge.RunEvent {
 func writeRun(t *testing.T, s *Server, id string, events ...judge.RunEvent) {
 	t.Helper()
 	dir := filepath.Join(mustRunsDir(t, s), id)
-	meta, _ := json.Marshal(judge.RunMeta{ID: id, Top: s.top(), Started: summaryStart})
+	meta, _ := json.Marshal(judge.RunMeta{ID: id, Top: testTop, Started: summaryStart})
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ type summaryBody struct {
 }
 
 func TestRunsCarryTheirSummary(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	refusing := judge.Violation{File: "a.go", Skill: "go", Rule: "r", Why: "w", Severity: judge.SeverityAsk}
 	writeRun(t, s, "r1", verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{refusing}}, time.Minute))
 
@@ -125,7 +125,7 @@ func TestRunsCarryTheirSummary(t *testing.T) {
 }
 
 func TestStreamResendsRunWhenItsVerdictArrives(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
+	s, _ := newTestServer(t, nil)
 	writeRun(t, s, "r1")
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")

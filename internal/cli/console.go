@@ -22,7 +22,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bluebear-io/angry-bear/internal/console"
-	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/web"
 )
 
@@ -55,10 +54,6 @@ func runConsole(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("finding home directory: %w", err)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("getting working directory: %w", err)
-	}
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("opening embedded web build: %w", err)
@@ -85,7 +80,6 @@ func runConsole(cmd *cobra.Command, args []string) error {
 
 	srv, err := console.New(console.Options{
 		Home:       home,
-		Root:       engine.ResolveProjectRoot(cwd),
 		Token:      token,
 		Origin:     origin,
 		Dist:       dist,

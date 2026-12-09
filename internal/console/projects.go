@@ -29,7 +29,7 @@ func (s *Server) projectDTOs() ([]detectedProjectDTO, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing projects: %w", err)
 	}
-	cfg, err := engine.LoadGlobalDefaults()
+	cfg, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
 	if err != nil {
 		return nil, fmt.Errorf("loading global config: %w", err)
 	}
@@ -86,7 +86,10 @@ func (s *Server) putSkip(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown project key")
 		return
 	}
-	if err := engine.SetSkipped(s.opts.Home, body.Key, body.Skipped); err != nil {
+	s.editMu.Lock()
+	err = engine.SetSkipped(s.opts.Home, body.Key, body.Skipped)
+	s.editMu.Unlock()
+	if err != nil {
 		serverError(w, "saving skip list", err)
 		return
 	}
@@ -95,11 +98,13 @@ func (s *Server) putSkip(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "listing projects", err)
 		return
 	}
-	s.broadcastProjects(dtos)
+	s.invalidateProjects()
 	writeData(w, dtos)
 }
 
-func (s *Server) broadcastProjects(dtos []detectedProjectDTO) {
+// invalidateProjects tells open streams to refetch projects; the skip list
+// lives in config.json, which the stream does not watch.
+func (s *Server) invalidateProjects() {
 	s.hubMu.Lock()
 	h := s.hub
 	s.hubMu.Unlock()
@@ -108,7 +113,7 @@ func (s *Server) broadcastProjects(dtos []detectedProjectDTO) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.send("projects", dtos)
+	h.send("projects", struct{}{})
 }
 
 type agentDTO struct {

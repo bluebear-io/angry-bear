@@ -284,16 +284,23 @@ func globalConfigDefaults() *GlobalConfig {
 // LoadGlobalDefaults reads ~/.angry-bear/config.json (machine-level defaults).
 // Returns built-in defaults if the file does not exist.
 func LoadGlobalDefaults() (*GlobalConfig, error) {
-	defaults := globalConfigDefaults()
-
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		slog.Warn("cannot determine home directory for global defaults", "error", err)
-		return defaults, nil
+		return globalConfigDefaults(), nil
 	}
+	return LoadGlobalDefaultsFrom(homeDir)
+}
 
-	configPath := filepath.Join(homeDir, configDirName, "config.json")
-	return loadGlobalConfigFile(configPath, defaults)
+// LoadGlobalDefaultsFrom reads <home>/.angry-bear/config.json, or returns the
+// built-in defaults if the file does not exist.
+func LoadGlobalDefaultsFrom(home string) (*GlobalConfig, error) {
+	return loadGlobalConfigFile(GlobalConfigPath(home), globalConfigDefaults())
+}
+
+// GlobalConfigPath is the machine-level config.json under home.
+func GlobalConfigPath(home string) string {
+	return filepath.Join(home, configDirName, "config.json")
 }
 
 // LoadGlobalConfig reads project-level config.json from the project root and
@@ -301,14 +308,30 @@ func LoadGlobalDefaults() (*GlobalConfig, error) {
 // Project-level non-zero fields override global values.
 // Returns defaults if neither file exists.
 func LoadGlobalConfig(projectRoot string) (*GlobalConfig, error) {
-	// Load global defaults first.
 	base, err := LoadGlobalDefaults()
 	if err != nil {
 		return nil, fmt.Errorf("loading global defaults: %w", err)
 	}
+	return mergeProjectConfig(base, projectRoot)
+}
 
-	// Load project-level config on top.
-	configPath := filepath.Join(projectRoot, configDirName, "config.json")
+// LoadGlobalConfigFrom is LoadGlobalConfig with the machine defaults read
+// from <home>/.angry-bear/config.json.
+func LoadGlobalConfigFrom(home, projectRoot string) (*GlobalConfig, error) {
+	base, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		return nil, fmt.Errorf("loading global defaults: %w", err)
+	}
+	return mergeProjectConfig(base, projectRoot)
+}
+
+// ProjectConfigPath is the project-level config.json LoadGlobalConfig merges.
+func ProjectConfigPath(projectRoot string) string {
+	return filepath.Join(projectRoot, configDirName, "config.json")
+}
+
+func mergeProjectConfig(base *GlobalConfig, projectRoot string) (*GlobalConfig, error) {
+	configPath := ProjectConfigPath(projectRoot)
 	project, err := loadGlobalConfigFile(configPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("loading project config %s: %w", configPath, err)
@@ -537,7 +560,7 @@ func IsSkipped(g *GlobalConfig, key string) bool {
 // (a missing file is empty) and writes the result back, keeping every key
 // edit does not touch.
 func UpdateGlobalFile(home string, edit func(map[string]any)) error {
-	path := filepath.Join(home, configDirName, "config.json")
+	path := GlobalConfigPath(home)
 	cfg := map[string]any{}
 	data, err := os.ReadFile(path)
 	if err == nil {

@@ -15,6 +15,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/gofrs/flock"
 )
 
 // configFileName is the name of the skill enforcement config file.
@@ -573,8 +575,24 @@ func UpdateGlobalFile(home string, edit func(map[string]any)) error {
 
 // UpdateConfigFile applies edit to the keys of the JSON object at path (a
 // missing file is empty) and replaces the file atomically, so a hook never
-// reads a half-written config.
+// reads a half-written config. Hooks, the console and the CLI are separate
+// processes, so the read-edit-write holds a lock file beside path; without it
+// two edits at once lose one of them.
 func UpdateConfigFile(path string, edit func(map[string]any)) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	lock := flock.New(path + ".lock")
+	if err := lock.Lock(); err != nil {
+		return fmt.Errorf("locking %s: %w", path, err)
+	}
+	defer func() {
+		err := lock.Unlock()
+		if err != nil {
+			slog.Warn("unlocking config file", "path", path, "error", err)
+		}
+	}()
 	cfg := map[string]any{}
 	data, err := os.ReadFile(path)
 	if err == nil {
@@ -588,10 +606,6 @@ func UpdateConfigFile(path string, edit func(map[string]any)) error {
 	out, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	// The temp file lives in dir so the rename stays on one filesystem.
 	tmp, err := os.CreateTemp(dir, "config-*.tmp")

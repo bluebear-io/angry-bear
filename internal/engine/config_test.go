@@ -3,9 +3,11 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 )
 
@@ -874,5 +876,40 @@ func TestSetContextPicksKeepsOtherProjectsAndKeys(t *testing.T) {
 	}
 	if !IsSkipped(g, "b/two") {
 		t.Errorf("got b/two not skipped, want skipped")
+	}
+}
+
+// Hooks, the console and the CLI can each edit config.json at the same time;
+// no edit may be lost.
+func TestSetSkippedConcurrentEditsAllLand(t *testing.T) {
+	home := t.TempDir()
+	keys := make([]string, 20)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("org/repo-%02d", i)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(keys))
+	for _, key := range keys {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- SetSkipped(home, key, true)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("SetSkipped: %v", err)
+		}
+	}
+	cfg, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if !IsSkipped(cfg, key) {
+			t.Errorf("got %s not skipped after %d concurrent skips, want every key skipped", key, len(keys))
+		}
 	}
 }

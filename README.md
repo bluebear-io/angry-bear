@@ -226,7 +226,15 @@ angry-bear    # launches the TUI
 
 ## Web console
 
-`angry-bear console` serves a web console for the current project on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Stop it with Ctrl-C.
+`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Stop it with Ctrl-C.
+
+angry-bear detects every repository where its hooks have run (Claude Code, Cursor), so there is no project to configure.
+
+- **Global filter:** every screen has a filter bar with Project, Agent and Time range (Last 24 hours or Last 7 days). The default is everything. The filter persists for the browser session.
+- **Agent health:** each agent shows whether it is installed and whether it is live (a hook fired in the last 15 minutes).
+- **Projects:** lists the detected repositories. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge and nothing recorded. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
+- **Settings:** with no project selected, you edit the machine defaults. With one project (that has a git remote) selected, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only.
+- **Skills:** grouped by project. Adding a rule asks which repository it belongs to.
 
 | Flag | Description |
 |------|-------------|

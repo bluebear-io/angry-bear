@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
 const (
@@ -267,5 +268,127 @@ func TestRuleEditsNeedDestinationAndWriteIt(t *testing.T) {
 	var cfg engine.Config
 	if err := json.Unmarshal(data, &cfg); err != nil || len(cfg.Tools) != 0 {
 		t.Fatalf("repo file = %s (%v)", data, err)
+	}
+}
+
+type projectsResponse struct {
+	Data []struct {
+		Key        string               `json:"key"`
+		Name       string               `json:"name"`
+		LastHookAt time.Time            `json:"last_hook_at"`
+		Agents     map[string]time.Time `json:"agents"`
+		SkillCount int                  `json:"skill_count"`
+		Skipped    bool                 `json:"skipped"`
+	} `json:"data"`
+}
+
+func recordProjects(t *testing.T, home string) (string, string) {
+	t.Helper()
+	a, b := t.TempDir(), t.TempDir()
+	now := time.Now()
+	if err := project.Record(home, a, "claude", now.Add(-5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := project.Record(home, b, "cursor", now.Add(-9*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return project.KeyOf(a), project.KeyOf(b)
+}
+
+func TestGetProjectsListsDetected(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, keyB := recordProjects(t, home)
+	if err := engine.SetSkipped(home, keyB, true); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, s, "GET", "/api/projects", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var got projectsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Data) != 2 {
+		t.Fatalf("projects = %+v, want 2", got.Data)
+	}
+	skipped := map[string]bool{}
+	for _, p := range got.Data {
+		skipped[p.Key] = p.Skipped
+		if p.Key == keyA && p.Agents["claude"].IsZero() {
+			t.Errorf("project %s has no claude hook time: %+v", p.Key, p)
+		}
+	}
+	if skipped[keyA] || !skipped[keyB] {
+		t.Errorf("skipped = %v, want only %s skipped", skipped, keyB)
+	}
+}
+
+func TestSkipRequiresTokenAndKnownKey(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	keyA, _ := recordProjects(t, home)
+	body := `{"key":"` + keyA + `","skipped":true}`
+	if rec := do(t, s, "PUT", "/api/projects/skip", body, map[string]string{"Origin": testOrigin}); rec.Code != http.StatusForbidden {
+		t.Fatalf("no token = %d, want 403", rec.Code)
+	}
+	if rec := do(t, s, "PUT", "/api/projects/skip", `{"key":"nope","skipped":true}`, authed); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown key = %d, want 400", rec.Code)
+	}
+	rec := do(t, s, "PUT", "/api/projects/skip", body, authed)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid = %d: %s", rec.Code, rec.Body)
+	}
+	var got projectsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range got.Data {
+		if p.Key == keyA {
+			found = true
+			if !p.Skipped {
+				t.Errorf("project %s not skipped in response", keyA)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("project %s missing from response: %s", keyA, rec.Body)
+	}
+	cfg, err := engine.LoadGlobalDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !engine.IsSkipped(cfg, keyA) {
+		t.Errorf("config.json does not skip %s", keyA)
+	}
+}
+
+func TestAgentsLiveAndIdle(t *testing.T) {
+	s, home, _ := newTestServer(t, nil)
+	recordProjects(t, home)
+	rec := do(t, s, "GET", "/api/agents", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Data []struct {
+			Agent      string    `json:"agent"`
+			Installed  bool      `json:"installed"`
+			Live       bool      `json:"live"`
+			LastHookAt time.Time `json:"last_hook_at"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Data) != 2 || got.Data[0].Agent != "claude" || got.Data[1].Agent != "cursor" {
+		t.Fatalf("agents = %+v", got.Data)
+	}
+	claude, cursor := got.Data[0], got.Data[1]
+	if !claude.Installed || !claude.Live || claude.LastHookAt.IsZero() {
+		t.Errorf("claude = %+v, want installed and live", claude)
+	}
+	if cursor.Installed || cursor.Live || cursor.LastHookAt.IsZero() {
+		t.Errorf("cursor = %+v, want not installed, not live, last hook set", cursor)
 	}
 }

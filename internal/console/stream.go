@@ -90,26 +90,6 @@ func (s *Server) Close() error {
 	return h.watcher.Close()
 }
 
-// retargetStream points the project-specific watches at the current project
-// and sends every client a fresh snapshot.
-func (s *Server) retargetStream() {
-	s.hubMu.Lock()
-	h := s.hub
-	s.hubMu.Unlock()
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.retarget()
-	snap, err := h.snapshot()
-	if err != nil {
-		slog.Error("building snapshot", "error", err)
-		return
-	}
-	h.broadcast(snap)
-}
-
 func (h *hub) loop() {
 	defer close(h.stopped)
 	for {

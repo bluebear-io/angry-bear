@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/events"
+	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 type sseMessage struct {
@@ -245,9 +246,13 @@ func TestStreamPushesLoadedSkills(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: git\ndescription: d\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if rec := do(t, s, "POST", "/api/projects/select", `{"root":`+jsonString(root)+`}`, authed); rec.Code != http.StatusOK {
-		t.Fatalf("select = %d %s", rec.Code, rec.Body)
+	p, err := workspace.Load(root)
+	if err != nil {
+		t.Fatal(err)
 	}
+	s.mu.Lock()
+	s.setCurrent(p)
+	s.mu.Unlock()
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
 	stateDir := s.project().StateDir
@@ -264,18 +269,6 @@ func TestStreamPushesLoadedSkills(t *testing.T) {
 	if len(skills) != 1 || len(skills[0].LoadedBy) != 1 {
 		t.Fatalf("skills = %+v", skills)
 	}
-}
-
-func TestStreamSelectProjectSendsFreshSnapshot(t *testing.T) {
-	s, _, _ := newTestServer(t, nil)
-	c := connectStream(t, s)
-	c.expect(t, "snapshot")
-	other := t.TempDir()
-	rec := do(t, s, "POST", "/api/projects/select", `{"root":`+jsonString(other)+`}`, authed)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("select = %d %s", rec.Code, rec.Body)
-	}
-	c.expect(t, "snapshot")
 }
 
 func jsonString(v string) string {

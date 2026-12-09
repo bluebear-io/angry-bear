@@ -28,7 +28,8 @@ const (
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects", s.getProjects)
-	mux.HandleFunc("POST /api/projects/select", s.selectProject)
+	mux.HandleFunc("PUT /api/projects/skip", s.putSkip)
+	mux.HandleFunc("GET /api/agents", s.getAgents)
 	mux.HandleFunc("GET /api/skills", s.getSkills)
 	mux.HandleFunc("GET /api/rules", s.getRules)
 	mux.HandleFunc("POST /api/rules", s.addRule)
@@ -38,7 +39,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/events", s.clearEvents)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
-	mux.HandleFunc("GET /api/hooks", s.getHooks)
 	mux.HandleFunc("GET /api/judge/runs", s.getRuns)
 	mux.HandleFunc("GET /api/judge/runs/{id}", s.getRun)
 	mux.HandleFunc("GET /api/anger", s.getAnger)
@@ -79,75 +79,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-type projectDTO struct {
-	Root          string   `json:"root"`
-	Name          string   `json:"name"`
-	ConfigPath    string   `json:"config_path"`
-	RepoConfigDir string   `json:"repo_config_dir"`
-	StateDir      string   `json:"state_dir"`
-	Paths         []string `json:"paths"`
-}
-
-func toProjectDTO(p *workspace.Project) projectDTO {
-	return projectDTO{
-		Root: p.Root, Name: p.Name, ConfigPath: p.ConfigPath,
-		RepoConfigDir: p.RepoConfigDir, StateDir: p.StateDir, Paths: nonNil(p.Paths),
-	}
-}
-
 func nonNil[T any](v []T) []T {
 	if v == nil {
 		return []T{}
 	}
 	return v
-}
-
-type knownProjectDTO struct {
-	Name       string   `json:"name"`
-	Path       string   `json:"path"`
-	RepoSlug   string   `json:"repo_slug"`
-	LocalPaths []string `json:"local_paths"`
-	Agents     []string `json:"agents"`
-}
-
-func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) {
-	all, err := workspace.Projects()
-	if err != nil {
-		serverError(w, "listing projects", err)
-		return
-	}
-	known := make([]knownProjectDTO, 0, len(all))
-	for _, p := range all {
-		known = append(known, knownProjectDTO{
-			Name: p.Name, Path: p.Path, RepoSlug: p.RepoSlug,
-			LocalPaths: nonNil(p.LocalPaths), Agents: nonNil(p.Agents),
-		})
-	}
-	writeData(w, map[string]any{"current": toProjectDTO(s.project()), "projects": known})
-}
-
-func (s *Server) selectProject(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Root string `json:"root"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
-	info, err := os.Stat(body.Root)
-	if err != nil || !info.IsDir() {
-		writeError(w, http.StatusBadRequest, "root is not a directory")
-		return
-	}
-	p, err := workspace.Load(body.Root)
-	if err != nil {
-		serverError(w, "loading project", err)
-		return
-	}
-	s.mu.Lock()
-	s.setCurrent(p)
-	s.mu.Unlock()
-	s.retargetStream()
-	writeData(w, toProjectDTO(p))
 }
 
 type skillDTO struct {
@@ -425,10 +361,6 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCurrent(p)
 	writeData(w, p.Global)
-}
-
-func (s *Server) getHooks(w http.ResponseWriter, r *http.Request) {
-	writeData(w, s.opts.HookHealth())
 }
 
 // runsDir is where the current project's judge records its runs.

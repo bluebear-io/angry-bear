@@ -84,7 +84,9 @@ type sessionOutcome struct {
 	failure string
 }
 
-func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, prompt, label string, files int) sessionOutcome {
+// session runs one model session. checker is the checker's index in
+// j.Checkers, nil for the parent judge.
+func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, prompt, label string, checker *int, files int) sessionOutcome {
 	started := time.Now()
 	sctx := ctx
 	if j.TimeoutSecs > 0 {
@@ -94,20 +96,23 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder
 	}
 	onEvent := func(e SessionEvent) {
 		if e.Kind != EventText {
-			rec.Emit(RunEvent{Type: e.Kind, Checker: label, Tool: e.Tool, Path: e.Path, Text: e.Text})
+			rec.Emit(RunEvent{Type: e.Kind, Checker: label, CheckerIndex: checker, Tool: e.Tool, Path: e.Path, Text: e.Text})
 			return
 		}
 		var rest []string
 		for _, line := range strings.Split(e.Text, "\n") {
 			if f, ok := ParseFindingLine(line); ok {
-				rec.Emit(RunEvent{Type: EventFinding, Checker: label, File: f.File, Line: f.Line, Severity: f.Severity, Summary: f.Summary})
+				rec.Emit(RunEvent{Type: EventFinding, Checker: label, CheckerIndex: checker, File: f.File, Line: f.Line, Severity: f.Severity, Summary: f.Summary})
 			} else if strings.TrimSpace(line) != "" {
 				rest = append(rest, line)
 			}
 		}
-		if len(rest) > 0 {
-			rec.Emit(RunEvent{Type: EventText, Checker: label, Text: strings.Join(rest, "\n")})
+		text := strings.Join(rest, "\n")
+		// The final JSON report reaches the run as the verdict, not as text.
+		if len(rest) == 0 || (strings.HasPrefix(strings.TrimSpace(text), "{") && ParseVerdict(text) != nil) {
+			return
 		}
+		rec.Emit(RunEvent{Type: EventText, Checker: label, CheckerIndex: checker, Text: text})
 	}
 	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
 	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}
@@ -165,8 +170,8 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 			ID: j.RunID, Top: j.Top, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
 		}, store)
 	}
-	write := func(v Verdict) {
-		rec.Emit(RunEvent{Type: EventVerdict, Verdict: &v})
+	write := func(v Verdict, cost float64) {
+		rec.Emit(RunEvent{Type: EventVerdict, Verdict: &v, Cost: cost})
 		data, err := json.Marshal(v)
 		if err == nil {
 			err = os.WriteFile(j.VerdictFile, data, 0o644)
@@ -206,9 +211,9 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 				fu = &FollowUp{Violations: fu.Violations, DeltaFile: c.DeltaFile}
 			}
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
-			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name})
-			out := j.session(ctx, r, store, rec, j.Checker, prompt, c.Aspect.Name, len(c.Files))
-			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, Cost: out.cost, Seconds: out.seconds, Failed: out.verdict == nil, Reason: out.failure})
+			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name, CheckerIndex: &i})
+			out := j.session(ctx, r, store, rec, j.Checker, prompt, c.Aspect.Name, &i, len(c.Files))
+			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, CheckerIndex: &i, Cost: out.cost, Seconds: out.seconds, Failed: out.verdict == nil, Reason: out.failure})
 			mu.Lock()
 			results[i] = &out
 			spent += out.cost
@@ -250,7 +255,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	}
 	if waste != "" {
 		store.Log(map[string]any{"top": j.Top, "session": j.Session, "stopped": "waste", "why": waste, "started": started, "planned": len(j.Checkers), "cost": spent})
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s, after %d of %d checkers. The task is too big for one push: split it into smaller tasks, each its own push, then push again", waste, started, len(j.Checkers))})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s, after %d of %d checkers. The task is too big for one push: split it into smaller tasks, each its own push, then push again", waste, started, len(j.Checkers))}, spent)
 		return
 	}
 	var unread []string
@@ -266,21 +271,21 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		}
 	}
 	if len(unread) > 0 {
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the checkers of %s after %d s", strings.Join(unread, ", "), checkerSeconds), Seconds: checkerSeconds})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the checkers of %s after %d s", strings.Join(unread, ", "), checkerSeconds), Seconds: checkerSeconds}, spent)
 		return
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
 	rec.Emit(RunEvent{Type: EventParentStarted})
-	parent := j.session(ctx, r, store, rec, j.ParentModel, prompt, "parent", len(j.Parent.Files))
+	parent := j.session(ctx, r, store, rec, j.ParentModel, prompt, "parent", nil, len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
 	if parent.verdict == nil {
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds}, spent+parent.cost)
 		return
 	}
 	v := *parent.verdict
 	v.Seconds = seconds
-	write(v)
+	write(v, spent+parent.cost)
 }
 
 // RunJobFile loads a job file, runs it and removes the file.

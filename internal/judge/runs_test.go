@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -205,6 +206,128 @@ func TestRunJobMarksUnreadableCheckerFailed(t *testing.T) {
 			}
 			if done.Failed != tc.wantFailed || (tc.wantFailed && done.Reason == "") {
 				t.Errorf("checker_done failed=%v reason=%q, want failed=%v with a reason", done.Failed, done.Reason, tc.wantFailed)
+			}
+		})
+	}
+}
+
+func recordedEvents(t *testing.T, st *Store) []RunEvent {
+	t.Helper()
+	dir := filepath.Join(st.Dir, "runs")
+	runs, err := ListRuns(dir)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("one run is recorded: %v %v", runs, err)
+	}
+	_, evs, err := ReadRun(dir, runs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evs
+}
+
+func TestRunJobTellsApartCheckersSharingAnAspectName(t *testing.T) {
+	j, st := newJob(t, 2)
+	j.Checkers[0].Aspect.Name = "go: errors"
+	j.Checkers[1].Aspect.Name = "go: errors"
+	j.Checkers[1].Files = []File{{Path: "b.go"}}
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		if strings.Contains(req.Prompt, "b.go") && req.Model == "sonnet" {
+			req.OnEvent(SessionEvent{Kind: EventToolUse, Tool: "Read", Path: "b.go"})
+		}
+		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	reads := map[int]string{}
+	started := map[int]bool{}
+	for _, e := range recordedEvents(t, st) {
+		switch e.Type {
+		case EventCheckerStarted:
+			if e.CheckerIndex == nil {
+				t.Fatalf("checker_started without an index: %+v", e)
+			}
+			started[*e.CheckerIndex] = true
+		case EventToolUse:
+			if e.CheckerIndex == nil {
+				t.Fatalf("tool_use without an index: %+v", e)
+			}
+			reads[*e.CheckerIndex] = e.Path
+		case EventParentStarted, EventVerdict:
+			if e.CheckerIndex != nil {
+				t.Errorf("%s carries a checker index: %+v", e.Type, e)
+			}
+		}
+	}
+	if !started[0] || !started[1] {
+		t.Errorf("each checker starts under its own index: %v", started)
+	}
+	if len(reads) != 1 || reads[1] != "b.go" {
+		t.Errorf("the tool use belongs to the checker of b.go only: %v", reads)
+	}
+}
+
+func TestRunJobDoesNotRecordTheJSONReportAsText(t *testing.T) {
+	j, st := newJob(t, 1)
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		req.OnEvent(SessionEvent{Kind: EventText, Text: "FINDING: a.go:3 high bare error\n\n" + passJSON})
+		req.OnEvent(SessionEvent{Kind: EventText, Text: "  " + passJSON + "\n"})
+		req.OnEvent(SessionEvent{Kind: EventText, Text: "{not a report}"})
+		return SessionResult{Text: passJSON, CostUSD: cost(0.1)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	var texts []string
+	findings := 0
+	for _, e := range recordedEvents(t, st) {
+		switch e.Type {
+		case EventText:
+			texts = append(texts, e.Text)
+		case EventFinding:
+			findings++
+		}
+	}
+	if findings != 2 {
+		t.Errorf("findings = %d, want one per session", findings)
+	}
+	want := []string{"{not a report}", "{not a report}"}
+	if !reflect.DeepEqual(texts, want) {
+		t.Errorf("texts = %q, want only the text that is not a verdict: %q", texts, want)
+	}
+}
+
+func TestRunJobVerdictCarriesTheTotalCost(t *testing.T) {
+	cases := []struct {
+		name   string
+		answer func(req SessionRequest) SessionResult
+		want   float64
+	}{
+		{"checkers and parent", func(req SessionRequest) SessionResult {
+			if req.Model == "opus" {
+				return SessionResult{Text: passJSON, CostUSD: cost(0.5)}
+			}
+			return SessionResult{Text: passJSON, CostUSD: cost(0.25)}
+		}, 1.0},
+		{"parent unreadable", func(req SessionRequest) SessionResult {
+			if req.Model == "opus" {
+				return SessionResult{Text: "no", CostUSD: cost(0.5)}
+			}
+			return SessionResult{Text: passJSON, CostUSD: cost(0.25)}
+		}, 1.0},
+		{"checker unreadable, parent never runs", func(req SessionRequest) SessionResult {
+			return SessionResult{Text: "no", CostUSD: cost(0.25)}
+		}, 0.5},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j, st := newJob(t, 2)
+			RunJob(context.Background(), j, &fakeRunner{answer: tc.answer}, st)
+			var verdict *RunEvent
+			evs := recordedEvents(t, st)
+			for i, e := range evs {
+				if e.Type == EventVerdict {
+					verdict = &evs[i]
+				}
+			}
+			if verdict == nil || verdict.Cost != tc.want {
+				t.Errorf("verdict event = %+v, want cost %v", verdict, tc.want)
 			}
 		})
 	}

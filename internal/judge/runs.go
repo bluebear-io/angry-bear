@@ -41,18 +41,24 @@ type RunMeta struct {
 
 // RunEvent is one step of a run.
 type RunEvent struct {
-	Type     string    `json:"type"`
-	At       time.Time `json:"at"`
-	Checker  string    `json:"checker,omitempty"`
-	Tool     string    `json:"tool,omitempty"`
-	Path     string    `json:"path,omitempty"`
-	Text     string    `json:"text,omitempty"`
-	File     string    `json:"file,omitempty"`
-	Line     int       `json:"line,omitempty"`
-	Severity string    `json:"severity,omitempty"`
-	Summary  string    `json:"summary,omitempty"`
-	Cost     float64   `json:"cost,omitempty"`
-	Seconds  int       `json:"seconds,omitempty"`
+	Type    string    `json:"type"`
+	At      time.Time `json:"at"`
+	Checker string    `json:"checker,omitempty"`
+	// CheckerIndex is the checker's index in RunMeta.Checkers, which tells
+	// apart checkers that share an aspect name. Unset for the parent judge
+	// and the verdict.
+	CheckerIndex *int   `json:"checker_index,omitempty"`
+	Tool         string `json:"tool,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Text         string `json:"text,omitempty"`
+	File         string `json:"file,omitempty"`
+	Line         int    `json:"line,omitempty"`
+	Severity     string `json:"severity,omitempty"`
+	Summary      string `json:"summary,omitempty"`
+	// Cost is a checker_done's session cost, or on the verdict the run's
+	// total: every checker plus the parent judge when it ran.
+	Cost    float64 `json:"cost,omitempty"`
+	Seconds int     `json:"seconds,omitempty"`
 	// Failed marks a checker_done whose session gave no readable verdict.
 	Failed  bool     `json:"failed,omitempty"`
 	Reason  string   `json:"reason,omitempty"`

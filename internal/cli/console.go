@@ -26,10 +26,7 @@ import (
 	"github.com/bluebear-io/angry-bear/web"
 )
 
-const (
-	defaultConsolePort = 4321
-	shutdownTimeout    = 3 * time.Second
-)
+const shutdownTimeout = 3 * time.Second
 
 // NewConsoleCommand returns the console subcommand.
 func NewConsoleCommand() *cobra.Command {
@@ -43,7 +40,7 @@ anything. Stop it with Ctrl-C.`,
 		Args: cobra.NoArgs,
 		RunE: runConsole,
 	}
-	cmd.Flags().Int("port", defaultConsolePort, "Port to listen on (0 picks a free port)")
+	cmd.Flags().Int("port", 0, "Port to listen on (0 picks a free port)")
 	cmd.Flags().Bool("no-open", false, "Do not open the browser")
 	cmd.Flags().String("dev", "", "Proxy non-API requests to this dev server URL")
 	return cmd
@@ -65,6 +62,9 @@ func runConsole(cmd *cobra.Command, args []string) error {
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("opening embedded web build: %w", err)
+	}
+	if err := checkWebBuild(dist, dev); err != nil {
+		return err
 	}
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
@@ -131,6 +131,18 @@ func runConsole(cmd *cobra.Command, args []string) error {
 		runErr = fmt.Errorf("stopping live updates: %w", err)
 	}
 	return runErr
+}
+
+// checkWebBuild fails when the binary carries no web build and no dev server
+// stands in for it: a `go install` build embeds only web/dist/.gitkeep.
+func checkWebBuild(dist fs.FS, dev string) error {
+	if dev != "" {
+		return nil
+	}
+	if info, err := fs.Stat(dist, "index.html"); err == nil && !info.IsDir() {
+		return nil
+	}
+	return errors.New("this binary has no web console build: install a release binary (Homebrew or GitHub releases), or build from source with `make build`")
 }
 
 func openBrowser(url string) error {

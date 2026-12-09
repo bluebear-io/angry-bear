@@ -18,6 +18,16 @@ func allowedHosts(origin string) (map[string]bool, error) {
 	return map[string]bool{u.Host: true, net.JoinHostPort("localhost", u.Port()): true}, nil
 }
 
+// allowedOrigins are the page origins whose mutations are accepted: the
+// server's own and localhost on the same port, as allowedHosts.
+func allowedOrigins(origin string) (map[string]bool, error) {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || u.Port() == "" {
+		return nil, errors.New("invalid origin")
+	}
+	return map[string]bool{origin: true, u.Scheme + "://" + net.JoinHostPort("localhost", u.Port()): true}, nil
+}
+
 // guard rejects mutating requests that lack the session token or come from a
 // page on another origin. Reads need neither: the server listens on loopback
 // only.
@@ -33,7 +43,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				writeError(w, http.StatusForbidden, "missing or wrong token")
 				return
 			}
-			if r.Header.Get("Origin") != s.opts.Origin {
+			if !s.origins[r.Header.Get("Origin")] {
 				writeError(w, http.StatusForbidden, "request origin not allowed")
 				return
 			}

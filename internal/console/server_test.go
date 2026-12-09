@@ -66,6 +66,21 @@ func TestMutationRejectsForeignOrigin(t *testing.T) {
 	}
 }
 
+func TestMutationAcceptsLocalhostOrigin(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	for origin, want := range map[string]int{
+		"http://127.0.0.1:4321":  http.StatusOK,
+		"http://localhost:4321":  http.StatusOK,
+		"http://localhost:9999":  http.StatusForbidden,
+		"https://localhost:4321": http.StatusForbidden,
+	} {
+		rec := do(t, s, "DELETE", "/api/events", "", map[string]string{"X-Angry-Bear-Token": testToken, "Origin": origin})
+		if rec.Code != want {
+			t.Errorf("Origin %s = %d, want %d", origin, rec.Code, want)
+		}
+	}
+}
+
 func TestRulesRoundTrip(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
 	rec := do(t, s, "POST", "/api/rules", ruleJSON, authed)

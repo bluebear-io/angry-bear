@@ -25,7 +25,7 @@ func TestConsolePortInUse(t *testing.T) {
 	cmd := cli.NewConsoleCommand()
 	cmd.SetOut(io.Discard)
 	cmd.SetErr(io.Discard)
-	cmd.SetArgs([]string{"--no-open", "--port", strconv.Itoa(port)})
+	cmd.SetArgs([]string{"--no-open", "--dev", "http://127.0.0.1:9", "--port", strconv.Itoa(port)})
 	err = cmd.Execute()
 	want := "port " + strconv.Itoa(port) + " is in use"
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -42,7 +42,7 @@ func TestConsoleServesHealth(t *testing.T) {
 	cmd := cli.NewConsoleCommand()
 	cmd.SetOut(pw)
 	cmd.SetErr(io.Discard)
-	cmd.SetArgs([]string{"--no-open", "--port", "0"})
+	cmd.SetArgs([]string{"--no-open", "--dev", "http://127.0.0.1:9"})
 	done := make(chan error, 1)
 	go func() {
 		err := cmd.ExecuteContext(ctx)
@@ -98,7 +98,7 @@ func TestConsoleStopsPromptlyWithOpenStream(t *testing.T) {
 	cmd := cli.NewConsoleCommand()
 	cmd.SetOut(pw)
 	cmd.SetErr(io.Discard)
-	cmd.SetArgs([]string{"--no-open", "--port", "0"})
+	cmd.SetArgs([]string{"--no-open", "--dev", "http://127.0.0.1:9"})
 	done := make(chan error, 1)
 	go func() {
 		err := cmd.ExecuteContext(ctx)

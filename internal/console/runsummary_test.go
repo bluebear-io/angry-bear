@@ -32,12 +32,17 @@ func TestSummarizeRun(t *testing.T) {
 		{
 			name:   "running run has no verdict",
 			events: []judge.RunEvent{checkerDone(0.1)},
-			want:   runSummary{Status: "running", CheckerCost: 0.1},
+			want:   runSummary{Status: "running", TotalCost: 0.1},
 		},
 		{
 			name:   "a fail with warnings only does not refuse",
 			events: []judge.RunEvent{checkerDone(0.25), checkerDone(0.5), verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{warn}}, two)},
-			want:   runSummary{Status: "fail", Warnings: 1, CheckerCost: 0.75, DurationSeconds: ptr(120)},
+			want:   runSummary{Status: "fail", Warnings: 1, DurationSeconds: ptr(120)},
+		},
+		{
+			name:   "a finished run costs the verdict's total, parent judge included",
+			events: []judge.RunEvent{checkerDone(0.25), checkerDone(0.5), withCost(verdictEvent(judge.Verdict{Verdict: "pass", Violations: []judge.Violation{}}, two), 1.25)},
+			want:   runSummary{Status: "pass", TotalCost: 1.25, DurationSeconds: ptr(120)},
 		},
 		{
 			name:   "a blocking violation refuses",
@@ -64,10 +69,15 @@ func TestSummarizeRun(t *testing.T) {
 
 func ptr(n int) *int { return &n }
 
+func withCost(e judge.RunEvent, cost float64) judge.RunEvent {
+	e.Cost = cost
+	return e
+}
+
 func writeRun(t *testing.T, s *Server, id string, events ...judge.RunEvent) {
 	t.Helper()
 	dir := filepath.Join(s.runsDir(), id)
-	meta, _ := json.Marshal(judge.RunMeta{ID: id, Top: "/t", Started: summaryStart})
+	meta, _ := json.Marshal(judge.RunMeta{ID: id, Top: s.top(), Started: summaryStart})
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

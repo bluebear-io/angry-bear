@@ -6,11 +6,13 @@ import "github.com/bluebear-io/angry-bear/internal/judge"
 // judge.Decide, so the console never re-implements what refuses a push.
 type runSummary struct {
 	// Status is "running" until the verdict event, then the verdict.
-	Status          string  `json:"status"`
-	Refused         bool    `json:"refused"`
-	Blocking        int     `json:"blocking"`
-	Warnings        int     `json:"warnings"`
-	CheckerCost     float64 `json:"checker_cost"`
+	Status   string `json:"status"`
+	Refused  bool   `json:"refused"`
+	Blocking int    `json:"blocking"`
+	Warnings int    `json:"warnings"`
+	// TotalCost is what the checkers have spent while the run is going, then
+	// the verdict's total, which includes the parent judge.
+	TotalCost       float64 `json:"total_cost"`
 	DurationSeconds *int    `json:"duration_seconds,omitempty"`
 	Message         string  `json:"message,omitempty"`
 }
@@ -27,8 +29,9 @@ func summarizeRun(meta judge.RunMeta, evs []judge.RunEvent) runSummary {
 	for _, e := range evs {
 		switch {
 		case e.Type == judge.EventCheckerDone:
-			sum.CheckerCost += e.Cost
+			sum.TotalCost += e.Cost
 		case e.Type == judge.EventVerdict && e.Verdict != nil:
+			sum.TotalCost = e.Cost
 			sum.Status = e.Verdict.Verdict
 			sum.Message = e.Verdict.Message
 			blocks, warns := judge.Decide(e.Verdict)

@@ -438,15 +438,21 @@ func (s *Server) runsDir() string {
 	return filepath.Join(set.StateDir, "runs")
 }
 
-// runList is every recorded run with its summary, newest first. A run whose
-// events cannot be read is left out, as the anger score leaves it out.
+// runList is every recorded run of the current project with its summary,
+// newest first. The judge state dir is shared by every repository, so runs
+// are matched by their top. A run whose events cannot be read is left out, as
+// the anger score leaves it out.
 func (s *Server) runList() ([]runDTO, error) {
 	metas, err := judge.ListRuns(s.runsDir())
 	if err != nil {
 		return nil, err
 	}
+	top := s.top()
 	runs := []runDTO{}
 	for _, m := range metas {
+		if m.Top != top {
+			continue
+		}
 		run, err := s.readRunDTO(m.ID)
 		if err != nil {
 			slog.Warn("skipping unreadable judge run", "run", m.ID, "error", err)

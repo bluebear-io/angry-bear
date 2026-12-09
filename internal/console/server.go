@@ -35,9 +35,10 @@ type Options struct {
 
 // Server is the console's HTTP handler and the project it is showing.
 type Server struct {
-	opts  Options
-	proxy *httputil.ReverseProxy
-	hosts map[string]bool
+	opts    Options
+	proxy   *httputil.ReverseProxy
+	hosts   map[string]bool
+	origins map[string]bool
 
 	mu     sync.RWMutex
 	cur    *workspace.Project
@@ -66,7 +67,11 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("console: invalid Origin %q", opts.Origin)
 	}
-	s := &Server{opts: opts, hosts: hosts}
+	origins, err := allowedOrigins(opts.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("console: invalid Origin %q", opts.Origin)
+	}
+	s := &Server{opts: opts, hosts: hosts, origins: origins}
 	s.setCurrent(p)
 	if opts.DevProxy != "" {
 		target, err := url.Parse(opts.DevProxy)

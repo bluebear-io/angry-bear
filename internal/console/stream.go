@@ -40,7 +40,7 @@ type hub struct {
 	clients    map[*client]struct{}
 	watching   map[string]bool
 	offsets    map[string]int64 // bytes already delivered; a missing file starts at 0
-	knownRuns  map[string]bool
+	knownRuns  map[string]bool  // run id -> whether it belongs to the current project
 	lastSkills []skillDTO
 }
 
@@ -151,11 +151,17 @@ func (h *hub) retarget() {
 	if err != nil && !isNotExist(err) {
 		slog.Error("listing runs", "error", err)
 	}
+	metas, err := judge.ListRuns(h.s.runsDir())
+	if err != nil {
+		slog.Error("listing runs", "error", err)
+	}
+	for _, m := range metas {
+		h.knownRuns[m.ID] = m.Top == h.s.top()
+	}
 	for _, e := range runs {
 		if !e.IsDir() {
 			continue
 		}
-		h.knownRuns[e.Name()] = true
 		if info, err := os.Stat(filepath.Join(h.s.runsDir(), e.Name(), "events.jsonl")); err == nil {
 			h.offsets[filepath.Join(h.s.runsDir(), e.Name(), "events.jsonl")] = info.Size()
 		}
@@ -326,17 +332,25 @@ func (h *hub) skillsChanged() {
 
 func (h *hub) runChanged(id string) {
 	dir := filepath.Join(h.s.runsDir(), id)
-	if !h.knownRuns[id] {
+	ours, known := h.knownRuns[id]
+	if !known {
 		// Until run.json is complete the run is not announced; the next write retries.
 		run, err := h.s.readRunDTO(id)
 		if err != nil {
 			return
 		}
-		h.knownRuns[id] = true
-		h.send("run", run)
+		ours = run.Top == h.s.top()
+		h.knownRuns[id] = ours
+		if ours {
+			h.send("run", run)
+		}
+	}
+	lines := h.newLines(filepath.Join(dir, "events.jsonl"))
+	if !ours {
+		return
 	}
 	verdict := false
-	for _, l := range h.newLines(filepath.Join(dir, "events.jsonl")) {
+	for _, l := range lines {
 		var e judge.RunEvent
 		if err := json.Unmarshal(l, &e); err != nil {
 			slog.Warn("skipping malformed run event", "run", id, "error", err)

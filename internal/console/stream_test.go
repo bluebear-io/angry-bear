@@ -173,7 +173,7 @@ func TestStreamPushesRunEvents(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
 	runDir := filepath.Join(s.runsDir(), "r1")
 	appendTo(t, filepath.Join(runDir, "events.jsonl"), "")
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), []byte(`{"id":"r1","top":"/t"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := connectStream(t, s)
@@ -199,7 +199,7 @@ func TestStreamAngerFollowsVerdict(t *testing.T) {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), []byte(`{"id":"r1"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := connectStream(t, s)
@@ -220,7 +220,7 @@ func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), []byte(`{"id":"r1","top":"/t"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var meta struct {
@@ -308,5 +308,71 @@ func TestCloseWaitsForWatcherLoop(t *testing.T) {
 	case <-h.stopped:
 	default:
 		t.Fatal("Close returned before the watcher loop exited")
+	}
+}
+
+func runJSON(s *Server, id string) []byte {
+	return []byte(`{"id":` + jsonString(id) + `,"top":` + jsonString(s.top()) + `}`)
+}
+
+func writeRunOf(t *testing.T, s *Server, id, top string) string {
+	t.Helper()
+	runDir := filepath.Join(s.runsDir(), id)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"id":` + jsonString(id) + `,"top":` + jsonString(top) + `}`
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return runDir
+}
+
+func TestRunsListOnlyTheCurrentProject(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	writeRunOf(t, s, "mine", s.top())
+	writeRunOf(t, s, "theirs", "/some/other/repo")
+	runs, err := s.runList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].ID != "mine" {
+		t.Fatalf("runs = %+v, want only mine", runs)
+	}
+}
+
+func TestStreamSkipsOtherProjectsRuns(t *testing.T) {
+	s, _, _ := newTestServer(t, nil)
+	theirsBefore := writeRunOf(t, s, "theirs-1", "/some/other/repo")
+	c := connectStream(t, s)
+	var snap struct {
+		Runs []runDTO `json:"runs"`
+	}
+	if err := json.Unmarshal(c.expect(t, "snapshot"), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Runs) != 0 {
+		t.Fatalf("snapshot runs = %+v, want none", snap.Runs)
+	}
+	appendTo(t, filepath.Join(theirsBefore, "events.jsonl"), `{"type":"finding"}`+"\n")
+	theirsAfter := writeRunOf(t, s, "theirs-2", "/some/other/repo")
+	appendTo(t, filepath.Join(theirsAfter, "events.jsonl"), `{"type":"finding"}`+"\n")
+	mine := writeRunOf(t, s, "mine", s.top())
+	appendTo(t, filepath.Join(mine, "events.jsonl"), `{"type":"finding"}`+"\n")
+	var run runDTO
+	if err := json.Unmarshal(c.expect(t, "run"), &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.ID != "mine" {
+		t.Fatalf("run = %s, want mine", run.ID)
+	}
+	var re struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.Unmarshal(c.expect(t, "run_event"), &re); err != nil {
+		t.Fatal(err)
+	}
+	if re.RunID != "mine" {
+		t.Fatalf("run_event of %s, want mine", re.RunID)
 	}
 }

@@ -25,7 +25,7 @@ angry-bear hook (PreToolUse)
 
 ## Data Layout
 
-ALL angry-bear data lives under `~/.angry-bear/`. Nothing is stored in project directories.
+Machine-level data lives under `~/.angry-bear/`. Rules added with `--repo` live in `{project}/.angry-bear/skill_enforcement.json` and are shared through git. A project without a git remote keeps its session state in `{project}/.angry-bear/state/`.
 
 ```
 ~/.angry-bear/

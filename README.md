@@ -251,7 +251,7 @@ angry-bear detects every repository where its hooks have run (Claude Code, Curso
 
 **Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only.
 
-**Judge run page.** A run shows the plan as a tree: the checkers, then the parent judge and its verdict. Each checker shows speech bubbles for what it reads and finds, and a live feed lists every step with the run's cost and elapsed time. A run that was let through with `-o angry-bear-override` is listed as **Overridden**.
+**Judge run page.** A run shows a flow graph: checker nodes wired into the parent judge and its verdict card. Each checker shows speech bubbles for what it reads and finds. A header shows the run's cost and elapsed time, and a live feed lists every step. A run that was let through with `-o angry-bear-override` is listed as **Overridden**.
 
 **Checker review.** Click a checker to review it like a pull request. The drawer lists each file the checker was given. A file with findings starts open and a passed file starts collapsed. A file shows its diff, numbered by the new file, with each finding under the line it names. Findings without a line, or outside the diff, appear as file comments. Each file header lists the rules it **Violates**. A finding the parent judge left out of its verdict is dimmed and marked "dropped by the parent judge". The drawer also shows the rule text the checker judged against. A run recorded before the judge kept checker patches shows the findings without a diff and says so.
 

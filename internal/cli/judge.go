@@ -15,6 +15,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/adapter"
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/spf13/cobra"
 )
 
@@ -67,7 +68,13 @@ func loadJudge(top string) (judge.Settings, []engine.MatchedRule, error) {
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading config: %w", err)
 	}
-	return judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths), rules, nil
+	global, err := engine.LoadGlobalDefaults()
+	if err != nil {
+		return judge.Settings{}, nil, fmt.Errorf("loading global config: %w", err)
+	}
+	s := judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths)
+	s.Skipped = engine.IsSkipped(global, project.KeyOf(top))
+	return s, rules, nil
 }
 
 // setJudgeEnabled writes judge.enabled into ~/.angry-bear/config.json,

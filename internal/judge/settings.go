@@ -43,7 +43,9 @@ const (
 
 // Settings are the judge's resolved settings: every field has a value.
 type Settings struct {
-	Enabled         bool
+	Enabled bool
+	// Skipped is true when the user skipped the repository: it gets no judging.
+	Skipped         bool
 	CheckerModel    string
 	ParentModel     string
 	MaxCheckers     int

@@ -59,7 +59,7 @@ func Hook(in Input, env Env) Decision {
 	if err != nil {
 		return denyf("Commit judge: cannot read the judge's settings: %v. Fix them, or turn the judge off, then push again.", err)
 	}
-	if !s.Enabled {
+	if !s.Enabled || s.Skipped {
 		return allow()
 	}
 	store := NewStore(s.StateDir)

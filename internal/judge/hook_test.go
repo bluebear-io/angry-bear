@@ -416,3 +416,13 @@ func TestDryRun(t *testing.T) {
 		t.Error("no skill map is an error")
 	}
 }
+
+func TestHookSkippedRepoAllowsPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Skipped = true
+	if d := h.push(r, "s"); d.Deny || len(h.started) > 0 {
+		t.Errorf("got %+v with %d runs, want an allow and none", d, len(h.started))
+	}
+}

@@ -124,6 +124,21 @@ func (s *Store) ForgetRefusal(session, top, branch string) {
 	os.Remove(s.path(refusalName(session, top, branch)))
 }
 
+// ForgetBranchRefusals removes every session's remembered refusal of branch
+// of top.
+func (s *Store) ForgetBranchRefusals(top, branch string) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return
+	}
+	suffix := "-" + safe(top) + "-" + safe(branch) + ".json"
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "last-fail-") && strings.HasSuffix(e.Name(), suffix) {
+			os.Remove(s.path(e.Name()))
+		}
+	}
+}
+
 // LastVerdict says which verdict last answered a session's change.
 type LastVerdict struct {
 	At         int64  `json:"at"`

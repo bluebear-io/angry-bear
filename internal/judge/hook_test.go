@@ -212,10 +212,23 @@ func TestHookOverrideAllowsAnOpenRefusalAndRecordsIt(t *testing.T) {
 	if o.Project != "acme/widgets" || o.Branch != "feat" || o.Session != "s1" || o.Override.Command != cmd || o.Override.Violations != 1 || o.Started.IsZero() {
 		t.Errorf("override record = %+v %+v", o, o.Override)
 	}
-	if d := h.push(r, "s1"); !d.Deny || !strings.Contains(d.Message, "FAIL") {
-		t.Errorf("a push without the override is refused again: %+v", d)
+	if j := st(h).Judged(r.dir, "feat"); j == nil || len(j.OpenViolations) != 0 {
+		t.Errorf("the override clears the branch's open refusal: %+v", j)
+	}
+	r.commit("more", map[string]string{"b.go": "package a\n\nfunc B() error { return nil }\n"})
+	d = h.push(r, "s2")
+	if !d.Deny || !strings.Contains(d.Message, "started checking this push (1 files changed since the last judged push") {
+		t.Fatalf("the next push is judged on what is new: %+v", d)
+	}
+	if j := h.job(t); j.FollowUp != nil {
+		t.Errorf("the next push is no follow-up of the overridden refusal: %+v", j.FollowUp)
+	}
+	if d := h.push(r, "s1"); !strings.Contains(d.Message, "still checking") {
+		t.Errorf("the overriding session's refusal is cleared too: %+v", d)
 	}
 }
+
+func st(h *hookEnv) *Store { return NewStore(h.s.StateDir) }
 
 func TestHookOverrideStartsNoRunOnANewPush(t *testing.T) {
 	r := newRepo(t)

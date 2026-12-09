@@ -81,13 +81,20 @@ func Hook(in Input, env Env) Decision {
 	return pre(top, session, in.Command, s, rules, store, env)
 }
 
-// recordOverride logs an overridden push and records it as a run; a failure
-// to record is logged and never refuses the push.
+// recordOverride clears the branch's open refusal, logs the overridden push
+// and records it as a run; a failure is logged and never refuses the push.
 func recordOverride(top, session, command string, s Settings, store *Store) {
 	branch := gitLine(top, "symbolic-ref", "--short", "HEAD")
 	violations := 0
-	if judged := store.Judged(top, branch); branch != "" && judged != nil {
+	judged := store.Judged(top, branch)
+	if branch != "" && judged != nil && len(judged.OpenViolations) > 0 {
 		violations = len(judged.OpenViolations)
+		// The user accepted these violations: the next push is judged on
+		// what is new since the refused HEAD, as no follow-up.
+		if err := store.RememberJudged(top, branch, judged.Head, nil); err != nil {
+			store.Log(map[string]any{"top": top, "error": "clearing the overridden refusal: " + err.Error()})
+		}
+		store.ForgetBranchRefusals(top, branch)
 	}
 	store.Log(map[string]any{"top": top, "project": s.Project, "branch": branch, "session": session, "command": command, "override": violations})
 	now := store.Now()

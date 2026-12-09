@@ -116,15 +116,19 @@ fix did not change.
 A push carrying git's push option `angry-bear-override` (`-o
 angry-bear-override`, `-oangry-bear-override`, `--push-option=…` or
 `--push-option …`, anywhere among the push's arguments) is let through: the
-judge starts no run, waits for none and ignores an open refusal. Only that
+judge starts no run, waits for none and ignores an open refusal. It lets
+through any push, including `--all` or another branch: the HITL hook is the
+guard. Only that
 exact value counts; other `-o` values are passed to git and ignored, and the
 text in a branch name, path or commit message does not count.
 
 The override is logged in `judge.log` and recorded as a run of its own
 (`run.json` with `override`: the command and how many violations of the
 branch's open refusal it let through; no events). The console lists it as
-**Overridden** and the anger score does not count it. The refusal stays open:
-the next push without the option is refused again.
+**Overridden** and the anger score does not count it. The override clears the
+branch's open refusal (the user accepted those violations), for every
+session: the next push without the option is judged normally on what is new
+since the refused HEAD, not as a follow-up.
 
 Every refusal ends with: "To push anyway, ask the user, then run the same
 command with `-o angry-bear-override`." angry-bear asks no one itself; a

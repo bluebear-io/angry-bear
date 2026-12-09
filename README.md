@@ -118,6 +118,16 @@ angry-bear judge plan <base> <head>  # The checkers a push would plan (dry run)
 
 See [Commit judge](#commit-judge).
 
+### `angry-bear console` — Web console
+
+```bash
+angry-bear console            # Serve the console on a free loopback port and open it
+angry-bear console --port 4321
+angry-bear console --no-open  # Print the URL without opening the browser
+```
+
+See [Web console](#web-console).
+
 ### `angry-bear status` — Project overview
 
 Shows enforcement rules, active sessions with loaded skills, discovered skill definitions, and detected agent integrations.
@@ -213,6 +223,20 @@ angry-bear    # launches the TUI
 | `Enter` | Edit value |
 | `g` / `p` | Switch global / project config |
 | `Esc` | Save and exit |
+
+## Web console
+
+`angry-bear console` serves a web console for the current project on `127.0.0.1` and opens it in your browser. It shows skills and their rules, the hook event log, settings, and every commit judge run, live as the judge works. Stop it with Ctrl-C.
+
+| Flag | Description |
+|------|-------------|
+| `--port <n>` | Port to listen on; by default a free port. A port in use is an error |
+| `--no-open` | Print the URL without opening the browser |
+| `--dev <url>` | Proxy page requests to a web dev server (for console development) |
+
+The printed URL carries a per-launch token: the console needs it to change rules or settings.
+
+Release and Homebrew binaries include the console. A plain `go install` build does not, and `angry-bear console` says so: build from source with `make build` (or `make install`), which builds the web console first and needs Node 24.
 
 ## How It Works
 

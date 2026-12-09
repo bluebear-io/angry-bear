@@ -11,7 +11,8 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/project"
 )
 
-var summaryStart = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+// Within the runs list's default 24 hours.
+var summaryStart = time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 
 func verdictEvent(v judge.Verdict, after time.Duration) judge.RunEvent {
 	return judge.RunEvent{Type: judge.EventVerdict, At: summaryStart.Add(after), Verdict: &v}

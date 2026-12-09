@@ -187,3 +187,40 @@ func TestRunDetailNamesItsProject(t *testing.T) {
 		t.Errorf("got judge models %+v, want engine's list to name the run's models", detail.Data.JudgeModels)
 	}
 }
+
+func TestRunDetailCarriesThatRunsAnger(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	refusing := judge.Violation{File: "a.go", Skill: "go", Rule: "r", Why: "w", Severity: judge.SeverityAsk}
+	warning := judge.Violation{File: "b.go", Skill: "go", Rule: "r", Why: "w", Severity: judge.SeverityWarn}
+	writeRun(t, s, "refused", verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{refusing, refusing, warning}}, time.Minute))
+	writeRun(t, s, "passed", verdictEvent(judge.Verdict{Verdict: "pass", Violations: []judge.Violation{}}, time.Minute))
+	writeRun(t, s, "judging")
+	// Other violations in the last 24 hours must not reach a run's own bear.
+	writeEventLog(t, home, eventLine(time.Now().Add(-time.Hour), "p", "claude"), eventLine(time.Now().Add(-time.Hour), "p", "claude"))
+
+	cases := []struct {
+		run   string
+		score int
+		level string
+	}{
+		{"refused", 2, "grumpy"},
+		{"passed", 0, "calm"},
+		{"judging", 0, "calm"},
+	}
+	for _, c := range cases {
+		t.Run(c.run, func(t *testing.T) {
+			var detail struct {
+				Data struct {
+					Anger angerDTO `json:"anger"`
+				}
+			}
+			if err := json.Unmarshal(do(t, s, "GET", "/api/judge/runs/"+c.run, "", nil).Body.Bytes(), &detail); err != nil {
+				t.Fatal(err)
+			}
+			got := detail.Data.Anger
+			if got.Score != c.score || got.Level != c.level {
+				t.Errorf("got score %d level %q, want %d %q", got.Score, got.Level, c.score, c.level)
+			}
+		})
+	}
+}

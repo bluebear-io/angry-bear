@@ -218,6 +218,8 @@ type RawRun = {
   project_name: string
   // Names the run's model ids; a recorded id not in it shows as is.
   judge_models: RawJudgeModel[]
+  // The bear of this run's page: its own verdict, not the last 24 hours.
+  anger: RawAnger
 }
 
 type RawReviewComment = {

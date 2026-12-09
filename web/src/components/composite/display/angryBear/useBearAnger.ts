@@ -1,4 +1,5 @@
-import { useGetAngerQuery } from '@api/apiLogic'
+import { skipToken } from '@reduxjs/toolkit/query'
+import { useGetAngerQuery, useGetJudgeRunQuery } from '@api/apiLogic'
 import { useGlobalFilters } from '@shared/hooks/useGlobalFilters'
 import { useBearReaction } from './useBearReaction'
 import type { Anger } from '@api/apiTypes'
@@ -12,14 +13,21 @@ export type BearAnger = {
   onReactionEnd: () => void
 }
 
-export const useBearAnger = (): BearAnger => {
+// With a runId the bear shows that judge run alone; without one, the last 24
+// hours of the global selection.
+export const useBearAnger = (runId?: string): BearAnger => {
   const { filters } = useGlobalFilters()
   const arg = { projects: filters.projects, agents: filters.agents }
-  const { data, currentData, isError } = useGetAngerQuery(arg)
+  const selection = useGetAngerQuery(runId === undefined ? arg : skipToken)
+  const run = useGetJudgeRunQuery(runId ?? skipToken)
+  const anger = runId === undefined ? selection.data : run.data?.anger
+  const current = runId === undefined ? selection.currentData : run.currentData?.anger
+  const isError = runId === undefined ? selection.isError : run.isError
 
-  // currentData is undefined until the new selection's anger arrives, so the
-  // previous selection's anger is never compared against it.
-  const { reaction, onReactionEnd } = useBearReaction(currentData, JSON.stringify(arg))
+  // current is undefined until the new scope's anger arrives, so the previous
+  // scope's anger is never compared against it.
+  const scope = runId === undefined ? JSON.stringify(arg) : `run:${runId}`
+  const { reaction, onReactionEnd } = useBearReaction(current, scope)
 
-  return { anger: data, isError, reaction, onReactionEnd }
+  return { anger, isError, reaction, onReactionEnd }
 }

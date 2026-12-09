@@ -596,6 +596,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	writeData(w, map[string]any{
 		"meta": meta, "events": nonNil(evs), "summary": summarizeRun(meta, evs),
 		"project": key, "project_name": sc.runName(key), "judge_models": engine.JudgeModels,
+		"anger": runAnger(evs),
 	})
 }
 
@@ -680,10 +681,25 @@ func (s *Server) computeAnger(f filter) (angerDTO, error) {
 		}
 	}
 	a := anger.Compute(scored, verdicts, anger.Match{Projects: f.projects, Agents: f.agents}, time.Now())
+	return toAngerDTO(a), nil
+}
+
+// runAnger is the bear of one run's page: that run's verdict alone.
+func runAnger(evs []judge.RunEvent) angerDTO {
+	a := anger.ForRun(nil, time.Time{})
+	for _, e := range evs {
+		if e.Type == judge.EventVerdict && e.Verdict != nil {
+			a = anger.ForRun(e.Verdict, e.At)
+		}
+	}
+	return toAngerDTO(a)
+}
+
+func toAngerDTO(a anger.Anger) angerDTO {
 	return angerDTO{
 		Score: a.Score, Level: string(a.Level), Next: a.Next,
 		LastViolationAt: optTime(a.LastViolationAt), LastPassAt: optTime(a.LastPassAt),
-	}, nil
+	}
 }
 
 func (s *Server) getAnger(w http.ResponseWriter, r *http.Request) {

@@ -246,6 +246,7 @@ export const sampleRun = (events: RunEvent[], summary: RunSummary): Run => ({
   project: 'acme/api',
   projectName: 'acme/api',
   judgeModels: SAMPLE_JUDGE_MODELS,
+  anger: { score: 0, level: 'calm', next: 1 },
 })
 
 // The errors checker warns on loader.go, which the parent judge's verdict

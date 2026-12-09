@@ -73,6 +73,24 @@ func Compute(evs []events.Event, runs []RunVerdict, match Match, now time.Time) 
 	return a
 }
 
+// ForRun scores one judge run on its own: each refusing violation of its
+// verdict counts 1. A run without a verdict yet, or with an error verdict,
+// scores 0.
+func ForRun(v *judge.Verdict, at time.Time) Anger {
+	var a Anger
+	if v != nil && v.Verdict != "error" {
+		blocks, _ := judge.Decide(v)
+		a.Score = len(blocks)
+		if a.Score > 0 {
+			a.LastViolationAt = at
+		} else {
+			a.LastPassAt = at
+		}
+	}
+	a.Level, a.Next = levelOf(a.Score)
+	return a
+}
+
 func levelOf(score int) (Level, int) {
 	switch {
 	case score >= 10:

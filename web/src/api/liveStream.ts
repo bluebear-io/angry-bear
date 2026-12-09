@@ -78,8 +78,9 @@ const applyMessage = <N extends StreamMessageName>(
       return
     }
     // Sent when a project is recorded or the machine config changes (a skip,
-    // settings, the judge's state dir, context picks, a CLI add or rm): any
-    // filtered view and any open project page may differ.
+    // settings, the judge's state dir, context picks): any filtered view and
+    // any open project page may differ. A CLI add or rm edits only a rules
+    // file, which the stream does not watch.
     case 'projects': {
       dispatch(
         util.invalidateTags([

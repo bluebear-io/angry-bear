@@ -61,17 +61,20 @@ type Override struct {
 // (the runs directory) and prunes old runs.
 func RecordOverride(dir string, meta RunMeta) error {
 	runDir := filepath.Join(dir, meta.ID)
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
+	err := os.MkdirAll(runDir, 0o755)
+	if err != nil {
 		return fmt.Errorf("creating run dir: %w", err)
 	}
 	data, err := json.Marshal(meta)
 	if err != nil {
 		return fmt.Errorf("encoding run: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.json"), data, 0o644); err != nil {
+	err = os.WriteFile(filepath.Join(runDir, "run.json"), data, 0o644)
+	if err != nil {
 		return fmt.Errorf("writing run: %w", err)
 	}
-	if err := PruneRuns(dir, KeepRuns); err != nil {
+	err = PruneRuns(dir, KeepRuns)
+	if err != nil {
 		return fmt.Errorf("pruning runs: %w", err)
 	}
 	return nil

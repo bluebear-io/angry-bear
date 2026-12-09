@@ -127,15 +127,17 @@ judge starts no run, waits for none and ignores an open refusal. It lets
 through any push, including `--all` or another branch: the HITL hook is the
 guard. Only that
 exact value counts; other `-o` values are passed to git and ignored, and the
-text in a branch name, path or commit message does not count.
+text in a branch name, path or quoted string (a commit message) does not
+count. A command with several pushes is let through only when every push
+carries the option.
 
 The override is logged in `judge.log` and recorded as a run of its own
 (`run.json` with `override`: the command and how many violations of the
 branch's open refusal it let through; no events). The console lists it as
 **Overridden** and the anger score does not count it. The override clears the
-branch's open refusal (the user accepted those violations), for every
-session: the next push without the option is judged normally on what is new
-since the refused HEAD, not as a follow-up.
+branch's open refusal for every session and marks the overridden HEAD as
+judged (the user accepted it): the next push without the option is judged
+normally on what is new since that HEAD, not as a follow-up.
 
 Every refusal ends with: "To push anyway, ask the user, then run the same
 command with `-o angry-bear-override`." angry-bear asks no one itself; a

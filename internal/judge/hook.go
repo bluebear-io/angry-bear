@@ -81,30 +81,34 @@ func Hook(in Input, env Env) Decision {
 	return pre(top, session, in.Command, s, rules, store, env)
 }
 
-// recordOverride clears the branch's open refusal, logs the overridden push
-// and records it as a run; a failure is logged and never refuses the push.
+// recordOverride marks the overridden HEAD judged with nothing open (the user
+// accepted it), forgets the branch's refusals, logs the push and records it as
+// a run; a failure is logged and never refuses the push.
 func recordOverride(top, session, command string, s Settings, store *Store) {
 	branch := gitLine(top, "symbolic-ref", "--short", "HEAD")
 	violations := 0
-	judged := store.Judged(top, branch)
-	if branch != "" && judged != nil && len(judged.OpenViolations) > 0 {
-		violations = len(judged.OpenViolations)
-		// The user accepted these violations: the next push is judged on
-		// what is new since the refused HEAD, as no follow-up.
-		if err := store.RememberJudged(top, branch, judged.Head, nil); err != nil {
-			store.Log(map[string]any{"top": top, "error": "clearing the overridden refusal: " + err.Error()})
+	if branch != "" {
+		judged := store.Judged(top, branch)
+		if judged != nil {
+			violations = len(judged.OpenViolations)
+		}
+		err := store.RememberJudged(top, branch, gitLine(top, "rev-parse", "HEAD"), nil)
+		if err != nil {
+			store.Log(map[string]any{"top": top, "error": "marking the overridden HEAD judged: " + err.Error()})
 		}
 		store.ForgetBranchRefusals(top, branch)
 	}
 	store.Log(map[string]any{"top": top, "project": s.Project, "branch": branch, "session": session, "command": command, "override": violations})
 	now := store.Now()
 	id, err := NewRunID(now)
-	if err == nil {
-		err = RecordOverride(filepath.Join(store.Dir, "runs"), RunMeta{
-			ID: id, Top: top, Project: s.Project, Branch: branch, Session: session, Started: now.UTC(),
-			Override: &Override{Command: command, Violations: violations},
-		})
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the override is not recorded: " + err.Error()})
+		return
 	}
+	err = RecordOverride(filepath.Join(store.Dir, "runs"), RunMeta{
+		ID: id, Top: top, Project: s.Project, Branch: branch, Session: session, Started: now.UTC(),
+		Override: &Override{Command: command, Violations: violations},
+	})
 	if err != nil {
 		store.Log(map[string]any{"top": top, "error": "the override is not recorded: " + err.Error()})
 	}

@@ -189,8 +189,10 @@ func TestHookOverrideAllowsAnOpenRefusalAndRecordsIt(t *testing.T) {
 	if !d.Deny || !strings.HasSuffix(d.Message, "To push anyway, ask the user, then run the same command with `-o angry-bear-override`.") {
 		t.Fatalf("the refusal ends with how to override: %+v", d)
 	}
+	r.commit("after the refusal", map[string]string{"c.go": "package a\n\nfunc C() error { return nil }\n"})
 	cmd := "git push -u origin feat -o angry-bear-override"
-	if d := Hook(Input{Session: "s1", Command: cmd, Cwd: r.dir}, h.env()); d.Deny {
+	d = Hook(Input{Session: "s1", Command: cmd, Cwd: r.dir}, h.env())
+	if d.Deny {
 		t.Fatalf("an override allows the push: %+v", d)
 	}
 	if len(h.started) != 1 {
@@ -212,18 +214,21 @@ func TestHookOverrideAllowsAnOpenRefusalAndRecordsIt(t *testing.T) {
 	if o.Project != "acme/widgets" || o.Branch != "feat" || o.Session != "s1" || o.Override.Command != cmd || o.Override.Violations != 1 || o.Started.IsZero() {
 		t.Errorf("override record = %+v %+v", o, o.Override)
 	}
-	if j := st(h).Judged(r.dir, "feat"); j == nil || len(j.OpenViolations) != 0 {
+	j := st(h).Judged(r.dir, "feat")
+	if j == nil || len(j.OpenViolations) != 0 {
 		t.Errorf("the override clears the branch's open refusal: %+v", j)
 	}
 	r.commit("more", map[string]string{"b.go": "package a\n\nfunc B() error { return nil }\n"})
 	d = h.push(r, "s2")
 	if !d.Deny || !strings.Contains(d.Message, "started checking this push (1 files changed since the last judged push") {
-		t.Fatalf("the next push is judged on what is new: %+v", d)
+		t.Fatalf("the next push is judged on what is new since the overridden HEAD: %+v", d)
 	}
-	if j := h.job(t); j.FollowUp != nil {
-		t.Errorf("the next push is no follow-up of the overridden refusal: %+v", j.FollowUp)
+	job := h.job(t)
+	if job.FollowUp != nil {
+		t.Errorf("the next push is no follow-up of the overridden refusal: %+v", job.FollowUp)
 	}
-	if d := h.push(r, "s1"); !strings.Contains(d.Message, "still checking") {
+	d = h.push(r, "s1")
+	if !strings.Contains(d.Message, "still checking") {
 		t.Errorf("the overriding session's refusal is cleared too: %+v", d)
 	}
 }
@@ -234,12 +239,17 @@ func TestHookOverrideStartsNoRunOnANewPush(t *testing.T) {
 	r := newRepo(t)
 	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
 	h := &hookEnv{s: testSettings(t)}
-	if d := Hook(Input{Session: "s1", Command: "git push --push-option=angry-bear-override", Cwd: r.dir}, h.env()); d.Deny || len(h.started) > 0 {
+	d := Hook(Input{Session: "s1", Command: "git push --push-option=angry-bear-override", Cwd: r.dir}, h.env())
+	if d.Deny || len(h.started) > 0 {
 		t.Errorf("an override neither waits for nor starts a run: %+v, %d runs", d, len(h.started))
 	}
 	runs, _ := ListRuns(filepath.Join(h.s.StateDir, "runs"))
 	if len(runs) != 1 || runs[0].Override == nil || runs[0].Override.Violations != 0 {
 		t.Errorf("the override is recorded with no violations: %+v", runs)
+	}
+	d = h.push(r, "s1")
+	if d.Deny || len(h.started) > 0 {
+		t.Errorf("the overridden commits are not judged by the next push: %+v, %d runs", d, len(h.started))
 	}
 }
 

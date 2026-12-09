@@ -59,9 +59,16 @@ func TestIsOverride(t *testing.T) {
 		{"git push --push-option=xangry-bear-override origin feat", false},
 		{`git commit -m "-o angry-bear-override" && git push origin feat`, false},
 		{"git stash push -o angry-bear-override", false},
+		{`git commit -m "use git push -o 'angry-bear-override' to skip" && git push origin feat`, false},
+		{`git commit -m "x; git push -o angry-bear-override " && git push`, false},
+		{"git push -o angry-bear-override origin a && git push origin b", false},
+		{"git push -o angry-bear-override origin a; git push -o angry-bear-override origin b", true},
+		{`git commit -m "fix; done" && git push -o angry-bear-override`, true},
+		{"echo hi", false},
 	}
 	for _, tt := range tests {
-		if got := IsOverride(tt.cmd); got != tt.want {
+		got := IsOverride(tt.cmd)
+		if got != tt.want {
 			t.Errorf("IsOverride(%q) = %v, want %v", tt.cmd, got, tt.want)
 		}
 	}

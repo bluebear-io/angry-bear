@@ -374,7 +374,8 @@ On every `git push` the agent makes, the judge:
 
 A repository with no skill map is judged in **root-only mode**: when it has a
 root `AGENTS.md`, `CLAUDE.md` or picked files, one parent session judges the
-whole push against them, with no checkers; without them the push is allowed.
+whole push against them, with no checkers (lock, vendored and generated files
+are skipped and named); without them the push is allowed.
 
 After a refusal, the next push re-checks only the earlier findings and the
 fix. Verdicts are cached by content, so the same change is not judged twice.

@@ -145,6 +145,8 @@ type RawRunMeta = {
   // No files are mapped to skills: no checker ran, the parent judged the push
   // against the instruction files alone. Absent in runs recorded before it.
   root_only?: boolean
+  // The generated, lock and vendored files a root-only run did not judge.
+  skipped_files?: string[]
   // Set on a push let through with the override push option: no checker ran.
   override?: { command: string; violations: number }
 }

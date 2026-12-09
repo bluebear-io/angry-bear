@@ -273,6 +273,7 @@ export const ROOT_ONLY_META: RunMeta = {
   id: '20261209T101500Z-4e1a2c',
   checkers: null,
   rootOnly: true,
+  skippedFiles: ['package-lock.json', 'gen/api.go'],
 }
 
 export const ROOT_ONLY_SAYS = 'config.go follows AGENTS.md: every error is wrapped.'

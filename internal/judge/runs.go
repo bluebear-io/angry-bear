@@ -51,6 +51,9 @@ type RunMeta struct {
 	// RootOnly is a run with no checkers: the parent judged the push against
 	// the instruction files alone.
 	RootOnly bool `json:"root_only"`
+	// SkippedFiles are the generated, lock and vendored files a root-only run
+	// did not judge.
+	SkippedFiles []string `json:"skipped_files,omitempty"`
 	// Override is set on a push let through with the override option: no
 	// checker ran.
 	Override *Override `json:"override,omitempty"`

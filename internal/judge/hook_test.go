@@ -668,3 +668,47 @@ func TestPreWithMappingStillRunsCheckers(t *testing.T) {
 		t.Errorf("got parent context %+v, want AGENTS.md", j.Parent.Context)
 	}
 }
+
+func TestRootOnlySkipsLockAndGeneratedFiles(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{
+		"AGENTS.md":         "agent rules",
+		"package-lock.json": strings.Repeat("{}\n", DefaultMaxDiffBytes/3+1),
+		".gitattributes":    "gen/*.go linguist-generated\n",
+		"gen/api.go":        "package gen\n",
+		"vendor/x/x.go":     "package x\n",
+		"a.go":              "package a\n",
+	})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "root judge only") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want a root-only judging started", d, len(h.started))
+	}
+	if !strings.Contains(d.Message, "package-lock.json") {
+		t.Errorf("got start message %q, want it to name the skipped lockfile", d.Message)
+	}
+	j := h.job(t)
+	got := filePaths(j.Parent.Files)
+	want := []string{".gitattributes", "AGENTS.md", "a.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got judged files %v, want %v", got, want)
+	}
+	wantSkipped := []string{"gen/api.go", "package-lock.json", "vendor/x/x.go"}
+	if !reflect.DeepEqual(j.SkippedFiles, wantSkipped) {
+		t.Errorf("got skipped %v, want %v", j.SkippedFiles, wantSkipped)
+	}
+}
+
+func TestRootOnlyAllowsAPushOfOnlySkippedFiles(t *testing.T) {
+	r := newRepo(t)
+	r.commit("rules", map[string]string{"AGENTS.md": "agent rules"})
+	runGit(t, r.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	r.commit("deps", map[string]string{"go.sum": "x v1 h1:abc\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if d.Deny || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want a lockfile-only push allowed", d, len(h.started))
+	}
+}

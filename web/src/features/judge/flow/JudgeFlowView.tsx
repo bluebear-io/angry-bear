@@ -75,6 +75,11 @@ export const JudgeFlowView = ({ run, elapsedSeconds, onOpenChecker }: JudgeFlowV
               Context files missing: {meta.contextMissing.join(', ')}
             </Text>
           )}
+          {meta.skippedFiles && meta.skippedFiles.length > 0 && (
+            <Text variant="bodySmall" color="muted">
+              Not judged: generated or lock files: {meta.skippedFiles.join(', ')}
+            </Text>
+          )}
         </div>
         <div className="flex items-center gap-2.5">
           {renderStat(

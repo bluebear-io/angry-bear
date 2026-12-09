@@ -70,6 +70,9 @@ type Job struct {
 	// RootOnly is a job of a repository with no skill mapping: no checkers,
 	// the parent judges the push against the instruction files alone.
 	RootOnly bool `json:"root_only,omitempty"`
+	// SkippedFiles are the generated, lock and vendored files a root-only
+	// job does not judge.
+	SkippedFiles []string `json:"skipped_files,omitempty"`
 	// ContextMissing are the picked context files absent from the checkout.
 	ContextMissing []string `json:"context_missing,omitempty"`
 	EstUSD         float64  `json:"est_usd"`
@@ -181,7 +184,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
 			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
 			CheckerModel: j.Checker, ParentModel: j.ParentModel, CheckerEffort: j.CheckerEffort, ParentEffort: j.ParentEffort,
-			ContextMissing: j.ContextMissing, RootOnly: j.RootOnly,
+			ContextMissing: j.ContextMissing, RootOnly: j.RootOnly, SkippedFiles: j.SkippedFiles,
 		}, store)
 	}
 	write := func(v Verdict, cost float64) {

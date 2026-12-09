@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -149,7 +150,13 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 	if m != nil && !refusedOpen && editsOfExistingPlans(top, ch.Base, ch.Files, m) {
 		return allow()
 	}
-	files := PushFiles(top, m, ch.Base, ch.Head, ch.Files)
+	var files []File
+	var skipped []string
+	if m == nil {
+		files, skipped = RootOnlyFiles(top, ch.Head, ch.Files)
+	} else {
+		files = PushFiles(top, m, ch.Base, ch.Head, ch.Files)
+	}
 	if len(files) == 0 {
 		// The refused code is still on the branch (its HEAD is an ancestor):
 		// a commit of only unjudged files fixes nothing.
@@ -188,6 +195,7 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 	if err != nil {
 		return denyf("Commit judge: %v; run the same command again.", err)
 	}
+	p.Skipped = skipped
 	if p.TooBig != "" {
 		return denyf("Commit judge: %s's change is %d KB, more than one judge can read well (%d KB): split that file.", p.TooBig, p.TooBigSize/1024, s.MaxDiffBytes/1000)
 	}
@@ -227,8 +235,7 @@ func editsOfExistingPlans(top, base string, paths []string, m *SkillMap) bool {
 }
 
 // PushFiles returns the files of a push of base..head with the skills each
-// falls under; files gone at head or under no skill are left out. With no
-// skill map (m nil) every file still at head is kept, under no skill. A plan's
+// falls under; files gone at head or under no skill are left out. A plan's
 // code skills come only from the paths named in the lines the push changes in
 // it, never from the rest of the plan: a push touching a large plan would
 // otherwise pull in every skill.
@@ -238,10 +245,6 @@ func PushFiles(top string, m *SkillMap, base, head string, paths []string) []Fil
 		if _, ok := git(top, "cat-file", "-e", head+":"+p); !ok {
 			continue
 		}
-		if m == nil {
-			out = append(out, File{Path: p})
-			continue
-		}
 		text := ""
 		if m.IsPlan(p) {
 			diff, _ := git(top, "diff", base, head, "--", p)
@@ -249,6 +252,68 @@ func PushFiles(top string, m *SkillMap, base, head string, paths []string) []Fil
 		}
 		if skills := m.SkillsOf(p, text); len(skills) > 0 {
 			out = append(out, File{Path: p, Skills: skills})
+		}
+	}
+	return out
+}
+
+// lockFiles are the base names of dependency lock files.
+var lockFiles = map[string]bool{
+	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "go.sum": true, "Cargo.lock": true,
+	"poetry.lock": true, "uv.lock": true, "Gemfile.lock": true, "composer.lock": true,
+}
+
+// RootOnlyFiles splits the files of a push still at head into those the root
+// judge reads, under no skill, and skipped: lock files, files under a vendor/
+// or node_modules/ folder, and files git attributes mark linguist-generated
+// or -diff. A lock file cannot be split, so judging it would refuse a push
+// that has no way to fit.
+func RootOnlyFiles(top, head string, paths []string) ([]File, []string) {
+	var present []string
+	for _, p := range paths {
+		_, ok := git(top, "cat-file", "-e", head+":"+p)
+		if ok {
+			present = append(present, p)
+		}
+	}
+	generated := generatedPaths(top, present)
+	var files []File
+	var skipped []string
+	for _, p := range present {
+		if lockFiles[path.Base(p)] || vendored(p) || generated[p] {
+			skipped = append(skipped, p)
+			continue
+		}
+		files = append(files, File{Path: p})
+	}
+	return files, skipped
+}
+
+func vendored(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "vendor" || seg == "node_modules" {
+			return true
+		}
+	}
+	return false
+}
+
+// generatedPaths are the paths git attributes mark linguist-generated, or
+// -diff (git shows no diff of them).
+func generatedPaths(top string, paths []string) map[string]bool {
+	out := map[string]bool{}
+	if len(paths) == 0 {
+		return out
+	}
+	text, _ := git(top, append([]string{"check-attr", "linguist-generated", "diff", "--"}, paths...)...)
+	for _, line := range lines(text) {
+		parts := strings.Split(line, ": ")
+		if len(parts) != 3 {
+			continue
+		}
+		p, attr, value := parts[0], parts[1], parts[2]
+		if (attr == "linguist-generated" && (value == "set" || value == "true")) || (attr == "diff" && value == "unset") {
+			out[p] = true
 		}
 	}
 	return out
@@ -284,6 +349,8 @@ type PushPlan struct {
 	TooBigSize int
 	// RootOnly is a plan with no skill map: no checkers, the root judge alone.
 	RootOnly bool
+	// Skipped are the root-only push's files not judged (RootOnlyFiles).
+	Skipped []string
 }
 
 // PlanPush plans the fewest checkers of a push of base..head over files.
@@ -433,7 +500,11 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 		what = "changed since the last judged push"
 	}
 	if p.RootOnly {
-		return denyf("Commit judge: root judge only: no files are mapped to skills. Started checking this push (%d files %s) against the repository's instruction files; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what)
+		notJudged := ""
+		if len(p.Skipped) > 0 {
+			notJudged = fmt.Sprintf(" Not judged: generated or lock files (%s).", strings.Join(p.Skipped, ", "))
+		}
+		return denyf("Commit judge: root judge only: no files are mapped to skills. Started checking this push (%d files %s) against the repository's instruction files; it takes a few minutes.%s Run the same command again: it then passes, or lists what to fix.", len(files), what, notJudged)
 	}
 	return denyf("Commit judge: started checking this push (%d files %s, %d checkers and a parent judge) against the skills; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what, len(p.Checkers))
 }
@@ -572,7 +643,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 	}
 	return &Job{
 		RunID: runID, Branch: branch,
-		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing, RootOnly: p.RootOnly,
+		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing, RootOnly: p.RootOnly, SkippedFiles: p.Skipped,
 		Parent: ParentInput{
 			Policy: s.SeverityPolicy, Top: top, Principles: principles, Context: jc.files, Files: files,
 			DiffFile: whole, Ported: ported, RequirePlan: s.RequirePlan, PlanDirs: s.PlanPaths,

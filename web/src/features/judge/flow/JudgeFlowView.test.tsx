@@ -121,6 +121,9 @@ describe('judge run page', () => {
     )
     expect(screen.queryByRole('list', { name: 'Checkers' })).not.toBeInTheDocument()
     expect(screen.queryByText('This run has no checkers.')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Not judged: generated or lock files: package-lock.json, gen/api.go')
+    ).toBeInTheDocument()
     const wires = Array.from(running.container.querySelectorAll('[data-wire]'), (wire) => [
       wire.getAttribute('data-wire'),
       wire.getAttribute('data-animated'),

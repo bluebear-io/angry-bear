@@ -115,8 +115,11 @@ export const apiLogic = apiBase.enhanceEndpoints({
     },
     clearEvents: { invalidatesTags: ['Events', 'Anger'] },
     updateSettings: {
-      // The judge's state dir is a setting: runs may move.
-      invalidatesTags: ['Runs', 'RunDetail'],
+      // Settings are cached per selection and merge machine values, so every
+      // selection refetches. skill_paths and ignore_patterns decide which
+      // skills load, and the judge's state dir decides where runs live.
+      invalidatesTags: (_result, error) =>
+        error ? [] : ['Settings', 'Skills', 'Rules', 'Runs', 'RunDetail'],
       onQueryStarted: async (arg, { dispatch, queryFulfilled }) => {
         const key = { projects: arg.projects }
         const patch = dispatch(

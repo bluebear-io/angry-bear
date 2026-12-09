@@ -14,6 +14,8 @@ type runSummary struct {
 	Refused  bool   `json:"refused"`
 	Blocking int    `json:"blocking"`
 	Warnings int    `json:"warnings"`
+	// Refusing are the indexes of the verdict's violations that refuse the push.
+	Refusing []int `json:"refusing,omitempty"`
 	// TotalCost is what the checkers have spent while the run is going, then
 	// the verdict's total, which includes the parent judge.
 	TotalCost       float64 `json:"total_cost"`
@@ -42,6 +44,11 @@ func summarizeRun(meta judge.RunMeta, evs []judge.RunEvent) runSummary {
 			sum.Message = e.Verdict.Message
 			blocks, warns := judge.Decide(e.Verdict)
 			sum.Blocking, sum.Warnings, sum.Refused = len(blocks), len(warns), len(blocks) > 0
+			for i, v := range e.Verdict.Violations {
+				if judge.Refuses(v) {
+					sum.Refusing = append(sum.Refusing, i)
+				}
+			}
 			seconds := int(e.At.Sub(meta.Started).Seconds())
 			sum.DurationSeconds = &seconds
 		}

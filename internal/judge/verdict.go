@@ -103,9 +103,9 @@ func ParseVerdict(text string) *Verdict {
 	return &Verdict{Verdict: raw.Verdict, Violations: *raw.Violations}
 }
 
-// refuses reports whether a violation refuses the push: an "ask" does; any
+// Refuses reports whether a violation refuses the push: an "ask" does; any
 // other not marked "warn" does only with its evidence.
-func refuses(v Violation) bool {
+func Refuses(v Violation) bool {
 	if v.Severity == SeverityAsk {
 		return true
 	}
@@ -116,7 +116,7 @@ func refuses(v Violation) bool {
 // only warns.
 func Decide(v *Verdict) (blocks, warns []Violation) {
 	for _, x := range v.Violations {
-		if refuses(x) {
+		if Refuses(x) {
 			blocks = append(blocks, x)
 		} else {
 			warns = append(warns, x)

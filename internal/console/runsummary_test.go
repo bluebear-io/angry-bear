@@ -48,7 +48,12 @@ func TestSummarizeRun(t *testing.T) {
 		{
 			name:   "a blocking violation refuses",
 			events: []judge.RunEvent{verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{block, warn}}, two)},
-			want:   runSummary{Status: "fail", Refused: true, Blocking: 1, Warnings: 1, DurationSeconds: ptr(120)},
+			want:   runSummary{Status: "fail", Refused: true, Blocking: 1, Warnings: 1, Refusing: []int{0}, DurationSeconds: ptr(120)},
+		},
+		{
+			name:   "a block without evidence only warns, an ask refuses",
+			events: []judge.RunEvent{verdictEvent(judge.Verdict{Verdict: "fail", Violations: []judge.Violation{{File: "a.go", Severity: judge.SeverityBlock}, {File: "b.go", Severity: judge.SeverityAsk}}}, two)},
+			want:   runSummary{Status: "fail", Refused: true, Blocking: 1, Warnings: 1, Refusing: []int{1}, DurationSeconds: ptr(120)},
 		},
 		{
 			name:   "an error verdict carries its reason",

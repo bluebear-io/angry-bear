@@ -1,3 +1,4 @@
+import { DROPPED_FINDING_SUMMARY } from './sampleRun'
 import type { CheckerReview, ReviewFile } from '@api/apiTypes'
 
 // The errors checker of the sample run, as GET /api/judge/runs/{id}/checkers/0
@@ -14,6 +15,7 @@ const config: ReviewFile = {
   change: 'added',
   status: 'fail',
   findings: 3,
+  dropped: 0,
   rules: [IGNORED_ERROR_RULE, WRAP_ERROR_RULE],
   comments: [
     {
@@ -82,6 +84,7 @@ const loader: ReviewFile = {
   change: 'modified',
   status: 'pass',
   findings: 0,
+  dropped: 1,
   rules: [],
   comments: [],
   hunks: [
@@ -97,7 +100,20 @@ const loader: ReviewFile = {
           text: '\t\treturn nil, fmt.Errorf("reading %s: %w", path, err)',
         },
         { kind: 'context', old: 11, new: 11, text: '\t}' },
-        { kind: 'added', new: 12, text: '\treturn data, nil' },
+        {
+          kind: 'added',
+          new: 12,
+          text: '\treturn data, nil',
+          comments: [
+            {
+              line: 12,
+              severity: 'warn',
+              blocks: false,
+              rule: DROPPED_FINDING_SUMMARY,
+              dropped: true,
+            },
+          ],
+        },
       ],
     },
   ],

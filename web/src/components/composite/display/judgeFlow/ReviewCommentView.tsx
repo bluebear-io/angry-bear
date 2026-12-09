@@ -1,5 +1,6 @@
 import { Text } from '@components/base/Text'
 import { cn } from '@shared/utils/cn'
+import { DROPPED_LABEL } from './consts'
 import { commentTone, shortRule } from './review'
 import { tagToneClass, toneBorderClass } from './utils'
 import type { ReviewComment } from '@api/apiTypes'
@@ -15,10 +16,10 @@ export const ReviewCommentView = ({ comment, showLine }: ReviewCommentViewProps)
   const name = shortRule(comment.rule)
   return (
     <article
-      aria-label={`Finding: ${name}`}
+      aria-label={`${comment.dropped ? 'Dropped finding' : 'Finding'}: ${name}`}
       className={cn(
         'bg-card flex flex-col gap-1.5 rounded-md border border-l-4 p-3',
-        toneBorderClass(tone)
+        comment.dropped ? 'border-border opacity-70' : toneBorderClass(tone)
       )}
     >
       <div className="flex items-baseline gap-2">
@@ -38,6 +39,12 @@ export const ReviewCommentView = ({ comment, showLine }: ReviewCommentViewProps)
             <Text as="span" size="sm" color="muted" className="font-mono">
               {' '}
               (line {comment.line})
+            </Text>
+          )}
+          {comment.dropped && (
+            <Text as="span" size="sm" color="muted" className="italic">
+              {' '}
+              · {DROPPED_LABEL}
             </Text>
           )}
           {comment.why && (

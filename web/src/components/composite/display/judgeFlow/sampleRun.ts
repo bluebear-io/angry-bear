@@ -230,3 +230,21 @@ export const sampleRun = (events: RunEvent[], summary: RunSummary): Run => ({
   project: 'acme/api',
   projectName: 'acme/api',
 })
+
+// The errors checker warns on loader.go, which the parent judge's verdict
+// leaves out: the real run's case of a finding the parent dropped.
+export const DROPPED_FINDING_SUMMARY = 'Load result is returned without a check'
+
+export const withDroppedFinding = (events: RunEvent[]): RunEvent[] => {
+  const done = events.findIndex(
+    (event) => event.type === 'checker_done' && event.checkerIndex === 0
+  )
+  const dropped = of(0, 12, {
+    type: 'finding',
+    file: 'internal/loader/loader.go',
+    line: 12,
+    severity: 'warn',
+    summary: DROPPED_FINDING_SUMMARY,
+  })
+  return [...events.slice(0, done), dropped, ...events.slice(done)]
+}

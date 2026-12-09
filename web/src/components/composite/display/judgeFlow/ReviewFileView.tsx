@@ -46,6 +46,7 @@ export const ReviewFileView = ({ file, skill, diffKept }: ReviewFileViewProps) =
         </Button>
         <Text variant="caption" className="shrink-0">
           {plural(file.findings, 'finding')}
+          {file.dropped > 0 && ` · ${file.dropped} dropped`}
         </Text>
         <Text
           as="span"

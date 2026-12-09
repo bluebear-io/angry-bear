@@ -1,7 +1,7 @@
 import { PARENT_WHO } from './consts'
 import { location, money, plural, repoPath, severityTone, toolText } from './utils'
 import type { RunEvent, RunMeta } from '@api/apiTypes'
-import type { Bubble, CheckerState, FlowState, ParentState, Tone } from './types'
+import type { Bubble, CheckerState, FlowState, ParentState, Tone, Violation } from './types'
 
 const initialState = (meta: RunMeta): FlowState => {
   const checkers = meta.checkers ?? []
@@ -130,17 +130,42 @@ const verdictText = (verdict: NonNullable<RunEvent['verdict']>): [string, Tone] 
   }
 }
 
+// Whether a verdict's violation is the checker's: by its aspect when the
+// judge set one, else by skill and file; the server joins its review the same way.
+const violationOf = (checker: CheckerState, violation: Violation): boolean =>
+  violation.aspect
+    ? violation.aspect === checker.name
+    : violation.skill === checker.skill && checker.files.includes(violation.file)
+
+// Once the parent judge weighs the findings, those its verdict has no
+// violation for at the same file and line are marked dropped.
+const markDropped = (checker: CheckerState, violations: Violation[]): CheckerState => ({
+  ...checker,
+  findings: checker.findings.map((finding) => ({
+    ...finding,
+    dropped: !violations.some(
+      (violation) =>
+        violationOf(checker, violation) &&
+        violation.file === finding.file &&
+        (violation.line ?? 0) === (finding.line ?? 0)
+    ),
+  })),
+})
+
 const verdict = (step: Step): FlowState => {
   const { state, event } = step
   const failed = event.verdict?.verdict === 'error'
+  const weighed = event.verdict !== undefined && !failed
   const checkerCost = state.checkers.reduce((sum, checker) => sum + (checker.cost ?? 0), 0)
   const parentRan = state.parent.status === 'running'
   const next: FlowState = {
     ...state,
     // A session still running when the verdict lands never finished.
-    checkers: state.checkers.map((checker) =>
-      checker.status === 'running' ? { ...checker, status: 'failed' } : checker
-    ),
+    checkers: state.checkers.map((checker) => {
+      const finished: CheckerState =
+        checker.status === 'running' ? { ...checker, status: 'failed' } : checker
+      return weighed ? markDropped(finished, event.verdict?.violations ?? []) : finished
+    }),
     parent: parentRan
       ? {
           ...state.parent,

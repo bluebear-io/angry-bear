@@ -1,10 +1,12 @@
 import { Button } from '@components/base/Button'
 import { Text } from '@components/base/Text'
 import { cn } from '@shared/utils/cn'
+import { DROPPED_LABEL } from './consts'
 import { SpeechBubbleView } from './SpeechBubbleView'
 import {
   checkerTone,
   fileTone,
+  keptFindings,
   location,
   money,
   nodeBorderClass,
@@ -33,7 +35,7 @@ const tagText = (checker: CheckerState, tone: Tone): string => {
     case 'failed':
       return 'failed'
     case 'done': {
-      const count = checker.findings.filter(
+      const count = keptFindings(checker).filter(
         (finding) => severityTone(finding.severity) === tone
       ).length
       switch (tone) {
@@ -136,9 +138,13 @@ export const CheckerNodeView = ({ checker, model, onOpen }: CheckerNodeViewProps
   )
 
   const renderFinding = (finding: Finding, index: number) => {
-    const findingTone = severityTone(finding.severity)
+    const findingTone = finding.dropped ? 'neutral' : severityTone(finding.severity)
     return (
-      <li key={`${finding.file}-${finding.line}-${index}`} className="flex items-baseline gap-2">
+      <li
+        key={`${finding.file}-${finding.line}-${index}`}
+        data-dropped={finding.dropped || undefined}
+        className={cn('flex items-baseline gap-2', finding.dropped && 'opacity-60')}
+      >
         <Text
           as="span"
           size="xs"
@@ -154,6 +160,12 @@ export const CheckerNodeView = ({ checker, model, onOpen }: CheckerNodeViewProps
           <Text as="span" size="xs" color="muted">
             {finding.summary}
           </Text>
+          {finding.dropped && (
+            <Text as="span" size="xs" color="muted" className="italic">
+              {' '}
+              · {DROPPED_LABEL}
+            </Text>
+          )}
         </Text>
       </li>
     )

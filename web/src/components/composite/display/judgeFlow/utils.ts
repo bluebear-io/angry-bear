@@ -1,6 +1,6 @@
 import { TOOL_VERBS } from './consts'
 import type { RunSummary } from '@api/apiTypes'
-import type { CheckerState, FlowStatus, RunOutcome, Tone } from './types'
+import type { CheckerState, Finding, FlowStatus, RunOutcome, Tone } from './types'
 
 export const runOutcome = (summary: RunSummary): RunOutcome => {
   switch (summary.status) {
@@ -39,17 +39,21 @@ export const severityTone = (severity: string | undefined): Tone => {
 
 const TONE_RANK: Tone[] = ['block', 'ask', 'warn']
 
+// A checker's findings the parent judge kept, or all of them before its verdict.
+export const keptFindings = (checker: CheckerState): Finding[] =>
+  checker.findings.filter((finding) => !finding.dropped)
+
 // A checker's worst finding, or pass once it is done with none.
 export const checkerTone = (checker: CheckerState): Tone => {
   if (checker.status === 'failed') return 'failed'
-  const tones = checker.findings.map((finding) => severityTone(finding.severity))
+  const tones = keptFindings(checker).map((finding) => severityTone(finding.severity))
   const worst = TONE_RANK.find((tone) => tones.includes(tone))
   if (worst) return worst
   return checker.status === 'done' ? 'pass' : 'neutral'
 }
 
 export const fileTone = (checker: CheckerState, file: string): Tone => {
-  const tones = checker.findings
+  const tones = keptFindings(checker)
     .filter((finding) => finding.file === file)
     .map((finding) => severityTone(finding.severity))
   return TONE_RANK.find((tone) => tones.includes(tone)) ?? 'neutral'

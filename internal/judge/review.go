@@ -24,6 +24,8 @@ type ReviewComment struct {
 	Rule     string `json:"rule"`
 	Why      string `json:"why,omitempty"`
 	Evidence string `json:"evidence,omitempty"`
+	// Dropped marks a checker's finding the parent judge left out of its verdict.
+	Dropped bool `json:"dropped,omitempty"`
 }
 
 // ReviewLine is a patch line with the findings that name it.
@@ -44,9 +46,10 @@ type ReviewFile struct {
 	OldPath string `json:"old_path,omitempty"`
 	Change  string `json:"change,omitempty"`
 	Status  string `json:"status"`
-	// Findings counts every finding on the file.
+	// Findings counts the file's findings, less those the parent dropped.
 	Findings int `json:"findings"`
-	// Rules are the distinct rules its findings name, in order.
+	Dropped  int `json:"dropped"`
+	// Rules are the distinct rules its kept findings name, in order.
 	Rules []string `json:"rules"`
 	// Comments are the findings with no line, or a line outside the diff.
 	Comments []ReviewComment `json:"comments"`
@@ -67,8 +70,11 @@ type CheckerReview struct {
 }
 
 // ReviewChecker joins checker n of a run (in dir, the runs directory) to its
-// kept patch and findings. The final verdict's violations for the checker
-// are its findings when there are any, else its own finding lines.
+// kept patch and findings. Once the parent judge has given its verdict, the
+// verdict's violations for the checker are its findings, and the checker's
+// own finding lines the verdict has no violation for are marked dropped.
+// Until then, or when the run ended in an error, its finding lines are its
+// findings.
 func ReviewChecker(dir string, meta RunMeta, events []RunEvent, n int) (CheckerReview, error) {
 	if n < 0 || n >= len(meta.Checkers) {
 		return CheckerReview{}, fmt.Errorf("run %s has no checker %d", meta.ID, n)
@@ -117,31 +123,43 @@ func (fc *fileComments) add(file string, c ReviewComment) {
 }
 
 func commentsByFile(c Checker, events []RunEvent, n int) fileComments {
-	fromVerdict := fileComments{comments: map[string][]ReviewComment{}}
-	fromEvents := fileComments{comments: map[string][]ReviewComment{}}
+	var findings []RunEvent
+	var verdict *Verdict
 	for _, e := range events {
 		switch {
 		case e.Type == EventFinding && e.CheckerIndex != nil && *e.CheckerIndex == n:
-			fromEvents.add(e.File, ReviewComment{
-				Line: e.Line, Severity: e.Severity, Rule: e.Summary,
-				Blocks: e.Severity == SeverityBlock || e.Severity == SeverityAsk,
-			})
+			findings = append(findings, e)
 		case e.Type == EventVerdict && e.Verdict != nil:
-			for _, v := range e.Verdict.Violations {
-				if !violationOf(c, v) {
-					continue
-				}
-				fromVerdict.add(v.File, ReviewComment{
-					Line: v.Line, Severity: v.Severity, Blocks: Refuses(v),
-					Rule: v.Rule, Why: v.Why, Evidence: v.Evidence,
-				})
-			}
+			verdict = e.Verdict
 		}
 	}
-	if len(fromVerdict.order) > 0 {
-		return fromVerdict
+	weighed := verdict != nil && verdict.Verdict != "error"
+	out := fileComments{comments: map[string][]ReviewComment{}}
+	var kept []Violation
+	if weighed {
+		for _, v := range verdict.Violations {
+			if !violationOf(c, v) {
+				continue
+			}
+			kept = append(kept, v)
+			out.add(v.File, ReviewComment{
+				Line: v.Line, Severity: v.Severity, Blocks: Refuses(v),
+				Rule: v.Rule, Why: v.Why, Evidence: v.Evidence,
+			})
+		}
 	}
-	return fromEvents
+	for _, e := range findings {
+		inVerdict := slices.ContainsFunc(kept, func(v Violation) bool { return v.File == e.File && v.Line == e.Line })
+		if inVerdict {
+			continue
+		}
+		out.add(e.File, ReviewComment{
+			Line: e.Line, Severity: e.Severity, Rule: e.Summary,
+			Blocks:  !weighed && (e.Severity == SeverityBlock || e.Severity == SeverityAsk),
+			Dropped: weighed,
+		})
+	}
+	return out
 }
 
 // violationOf reports whether a verdict's violation is checker c's: by its
@@ -157,8 +175,13 @@ func violationOf(c Checker, v Violation) bool {
 }
 
 func reviewFile(path string, patch []PatchFile, comments []ReviewComment) ReviewFile {
-	f := ReviewFile{Path: path, Status: FilePass, Findings: len(comments), Rules: []string{}, Comments: []ReviewComment{}, Hunks: []ReviewHunk{}}
+	f := ReviewFile{Path: path, Status: FilePass, Rules: []string{}, Comments: []ReviewComment{}, Hunks: []ReviewHunk{}}
 	for _, c := range comments {
+		if c.Dropped {
+			f.Dropped++
+			continue
+		}
+		f.Findings++
 		if !slices.Contains(f.Rules, c.Rule) {
 			f.Rules = append(f.Rules, c.Rule)
 		}

@@ -21,6 +21,8 @@ export type Finding = {
   line?: number
   severity?: string
   summary: string
+  // The parent judge's verdict has no violation for it.
+  dropped?: boolean
 }
 
 export type CheckerState = {

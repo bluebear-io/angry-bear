@@ -12,6 +12,7 @@ import {
   SAMPLE_RUN_META,
   WARNING_ONLY_EVENTS,
   WARNING_ONLY_SUMMARY,
+  withDroppedFinding,
 } from '@components/composite/display/judgeFlow/sampleRun'
 import type { RunEvent, RunSummary } from '@api/apiTypes'
 import { FixtureRouter } from '@test/fixtureRouter'
@@ -37,6 +38,7 @@ export default {
   Checking: page(SAMPLE_RUN_EVENTS.slice(0, MID_RUN_EVENT_COUNT), RUNNING_SUMMARY, 10),
   Weighing: page(SAMPLE_RUN_EVENTS.slice(0, PARENT_RUNNING_EVENT_COUNT), RUNNING_SUMMARY, 31),
   Refused: page(SAMPLE_RUN_EVENTS, REFUSED_SUMMARY, 34),
+  RefusedWithDropped: page(withDroppedFinding(SAMPLE_RUN_EVENTS), REFUSED_SUMMARY, 34),
   Warned: page(WARNING_ONLY_EVENTS, WARNING_ONLY_SUMMARY, 34),
   Passed: page(PASSED_EVENTS, PASSED_SUMMARY, 34),
   Error: page(ERROR_VERDICT_EVENTS, ERROR_SUMMARY, 19),

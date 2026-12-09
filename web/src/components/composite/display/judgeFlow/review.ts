@@ -1,17 +1,23 @@
+import { SHORT_RULE_MAX } from './consts'
 import { checkerTone, plural, severityTone } from './utils'
 import type { CheckerReview, ReviewComment, ReviewFile } from '@api/apiTypes'
 import type { CheckerState, Tone } from './types'
 
-// A rule's name: its text up to the first colon, semicolon or sentence end.
+// A rule as one short line: whole up to SHORT_RULE_MAX characters, else cut
+// at the last word boundary within it, with an ellipsis.
 export const shortRule = (rule: string): string => {
-  const match = /^(.+?)[:;.](\s|$)/.exec(rule.trim())
-  return (match ? match[1] : rule).trim()
+  const text = rule.trim().replace(/\s+/g, ' ')
+  if (text.length <= SHORT_RULE_MAX) return text
+  const head = text.slice(0, SHORT_RULE_MAX + 1)
+  const space = head.lastIndexOf(' ')
+  return `${(space > 0 ? head.slice(0, space) : text.slice(0, SHORT_RULE_MAX)).trimEnd()}…`
 }
 
 export const violatesText = (file: ReviewFile): string =>
   `Violates: ${file.rules.map(shortRule).join(' · ')}`
 
 export const commentTone = (comment: ReviewComment): Tone => {
+  if (comment.dropped) return 'neutral'
   if (comment.blocks) return 'block'
   const tone = severityTone(comment.severity)
   return tone === 'neutral' || tone === 'block' ? 'warn' : tone

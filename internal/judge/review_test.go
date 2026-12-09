@@ -199,3 +199,35 @@ func TestRunJobKeepsCheckerPatches(t *testing.T) {
 		t.Error("recording leaves the job's checkers alone")
 	}
 }
+
+// The real run's case: the errors checker warned on a test file the parent
+// judge left out of its verdict, which keeps only config.go.
+func TestReviewShowsFindingsTheParentDropped(t *testing.T) {
+	verdict := &Verdict{Verdict: "fail", Violations: []Violation{
+		{File: "config.go", Line: 3, Skill: "errors", Rule: ruleIgnored, Why: "dropped", Evidence: "data, _ :=", Severity: SeverityBlock},
+	}}
+	dir, meta := writeReviewRun(t,
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "config.go", Line: 3, Severity: SeverityBlock, Summary: "ReadFile error discarded"},
+		RunEvent{Type: EventFinding, CheckerIndex: checkerIndex(0), File: "util.go", Line: 1, Severity: SeverityWarn, Summary: "result never checked"},
+		RunEvent{Type: EventVerdict, Verdict: verdict},
+	)
+	_, evs, err := ReadRun(dir, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReviewChecker(dir, meta, evs, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	util := fileOf(t, r, "util.go")
+	if util.Status != FilePass || util.Findings != 0 || util.Dropped != 1 || len(util.Rules) != 0 {
+		t.Errorf("a finding the parent dropped leaves the file passed, counted as dropped: %+v", util)
+	}
+	if got := util.Hunks[0].Lines[0].Comments; len(got) != 1 || !got[0].Dropped || got[0].Rule != "result never checked" {
+		t.Errorf("the dropped finding still sits under its line: %+v", got)
+	}
+	cfg := fileOf(t, r, "config.go")
+	if cfg.Dropped != 0 || cfg.Findings != 1 || len(cfg.Hunks[0].Lines[2].Comments) != 1 {
+		t.Errorf("a finding the verdict kept shows once, as the verdict's: %+v", cfg)
+	}
+}

@@ -9,3 +9,8 @@ export const PARENT_WHO = 'parent judge'
 
 export const NO_DIFF_NOTE =
   "This run's diff was not kept: it was judged before the judge kept each checker's patch."
+
+export const DROPPED_LABEL = 'dropped by the parent judge'
+
+// A short rule name keeps at most this many characters before its ellipsis.
+export const SHORT_RULE_MAX = 60

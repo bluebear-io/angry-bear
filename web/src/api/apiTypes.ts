@@ -210,6 +210,8 @@ type RawReviewComment = {
   rule: string
   why?: string
   evidence?: string
+  // A checker's finding the parent judge left out of its verdict.
+  dropped?: boolean
 }
 
 type RawReviewLine = {
@@ -226,8 +228,10 @@ type RawReviewFile = {
   old_path?: string
   change?: 'modified' | 'added' | 'deleted' | 'renamed'
   status: 'fail' | 'warn' | 'pass'
+  // Its findings, less those the parent judge dropped.
   findings: number
-  // The distinct rules its findings name.
+  dropped: number
+  // The distinct rules its kept findings name.
   rules: string[]
   // Findings with no line, or a line outside the diff.
   comments: RawReviewComment[]

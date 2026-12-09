@@ -22,15 +22,22 @@ export const SettingsController = () => {
   const agents = useGetAgentsQuery()
   const [updateSettings, update] = useUpdateSettingsMutation()
 
-  const [draft, setDraft] = useState<SettingsDraft | null>(null)
+  // Keyed by selection: a draft edited for one selection is never shown or saved for another.
+  const [draftState, setDraftState] = useState<{ key: string; draft: SettingsDraft } | null>(null)
 
-  const saved = settings.data?.settings
-  const level = settings.data?.editableLevel ?? 'none'
+  const selectionKey = JSON.stringify(selection.projects)
+  // currentData, not data: data keeps the previous selection's settings while
+  // the new one loads or after its request fails.
+  const saved = settings.currentData?.settings
+  const level = settings.currentData?.editableLevel ?? 'none'
   const projectName = level === 'project' ? projectsInView[0]?.name : undefined
+  const draft = draftState?.key === selectionKey ? draftState.draft : null
+  // A save's outcome belongs to the selection it saved; another selection does not show it.
+  const updateShown = JSON.stringify(update.originalArgs?.projects) === selectionKey
 
   useEffect(() => {
-    if (saved) setDraft(draftFromSettings(saved))
-  }, [saved])
+    if (saved) setDraftState({ key: selectionKey, draft: draftFromSettings(saved) })
+  }, [saved, selectionKey])
 
   const state = useMemo(
     () => toQueryState(saved && draft ? null : undefined, [settings.error]),
@@ -45,7 +52,11 @@ export const SettingsController = () => {
 
   const handleDraftChange = (patch: Partial<SettingsDraft>) => {
     update.reset()
-    setDraft((current) => (current ? { ...current, ...patch } : current))
+    setDraftState((current) =>
+      current && current.key === selectionKey
+        ? { key: current.key, draft: { ...current.draft, ...patch } }
+        : current
+    )
   }
 
   const handleSave = () => {
@@ -67,8 +78,8 @@ export const SettingsController = () => {
       agentOptions={agentOptions}
       canSave={canSave}
       saving={update.isLoading}
-      saved={update.isSuccess}
-      saveError={update.isError ? errorMessage(update.error) : undefined}
+      saved={updateShown && update.isSuccess}
+      saveError={updateShown && update.isError ? errorMessage(update.error) : undefined}
       onDraftChange={handleDraftChange}
       onSave={handleSave}
     />

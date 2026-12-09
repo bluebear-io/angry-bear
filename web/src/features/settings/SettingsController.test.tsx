@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Provider } from 'react-redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +29,28 @@ const renderPage = (projects: string[]) => {
       <SettingsController />
     </Provider>
   )
+  return store
+}
+
+type SavedRequest = { projects: string[]; body: unknown }
+
+const recordPuts = (level: EditableLevel) => {
+  const puts: SavedRequest[] = []
+  server.use(
+    http.put('/api/settings', async ({ request }) => {
+      const body = (await request.json()) as { skill_ttl_minutes: number }
+      puts.push({ projects: new URL(request.url).searchParams.getAll('project'), body })
+      return HttpResponse.json({
+        data: { settings: rawSettings(body.skill_ttl_minutes), editable_level: level },
+      })
+    })
+  )
+  return puts
+}
+
+const changeTtlAndSave = async (value: string) => {
+  fireEvent.change(await screen.findByLabelText('Skill TTL (minutes)'), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
 }
 
 describe('SettingsController', () => {
@@ -40,7 +62,10 @@ describe('SettingsController', () => {
 
     expect(await screen.findByText(/These are the machine defaults/)).toBeInTheDocument()
     expect(screen.getByLabelText('Skill TTL (minutes)')).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeInTheDocument()
+    const puts = recordPuts('global')
+    await changeTtlAndSave('45')
+
+    await waitFor(() => expect(puts).toEqual([{ projects: [], body: rawSettings(45) }]))
   })
 
   it('edits one project’s overrides of the machine defaults', async () => {
@@ -48,7 +73,56 @@ describe('SettingsController', () => {
     renderPage(['k1'])
 
     expect(await screen.findByText(/override the machine defaults for acme/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Skill TTL (minutes)')).toBeEnabled()
+    const puts = recordPuts('project')
+    await changeTtlAndSave('45')
+
+    await waitFor(() => expect(puts).toEqual([{ projects: ['k1'], body: rawSettings(45) }]))
+  })
+
+  it('does not carry a save’s message over to another selection', async () => {
+    serve('project')
+    recordPuts('project')
+    const store = renderPage(['k1'])
+    await changeTtlAndSave('45')
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved the settings of acme.')
+
+    store.dispatch(setProjects(['k2']))
+
+    expect(await screen.findByText(/override the machine defaults for tools/)).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('never saves one selection’s draft into the next selection', async () => {
+    let releaseTools: () => void = () => undefined
+    const toolsGate = new Promise<void>((resolve) => {
+      releaseTools = resolve
+    })
+    serve('project')
+    server.use(
+      http.get('/api/settings', async ({ request }) => {
+        const project = new URL(request.url).searchParams.get('project')
+        if (project === 'k2') await toolsGate
+        return HttpResponse.json({
+          data: { settings: rawSettings(project === 'k2' ? 10 : 30), editable_level: 'project' },
+        })
+      })
+    )
+    const puts = recordPuts('project')
+    const store = renderPage(['k1'])
+    fireEvent.change(await screen.findByLabelText('Skill TTL (minutes)'), {
+      target: { value: '45' },
+    })
+
+    store.dispatch(setProjects(['k2']))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
+    )
+    expect(screen.queryByLabelText('Skill TTL (minutes)')).not.toBeInTheDocument()
+    releaseTools()
+    expect(await screen.findByLabelText('Skill TTL (minutes)')).toHaveValue('10')
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+    expect(puts).toEqual([])
   })
 
   it('is read-only when the selection has no single settings file', async () => {

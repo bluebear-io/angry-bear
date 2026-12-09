@@ -64,6 +64,10 @@ func TestIsOverride(t *testing.T) {
 		{"git push -o angry-bear-override origin a && git push origin b", false},
 		{"git push -o angry-bear-override origin a; git push -o angry-bear-override origin b", true},
 		{`git commit -m "fix; done" && git push -o angry-bear-override`, true},
+		{"echo `git push origin b` && git push -o angry-bear-override", false},
+		{`echo "$(git push origin b)" && git push -o angry-bear-override`, false},
+		{"git push -o angry-bear-override && bash -c 'git push origin b'", false},
+		{`git push -o angry-bear-override && sh -c "git push origin b"`, false},
 		{"echo hi", false},
 	}
 	for _, tt := range tests {

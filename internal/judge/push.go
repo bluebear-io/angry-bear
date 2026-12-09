@@ -148,7 +148,7 @@ func shellCommands(command string) [][]string {
 			quote, inWord = c, true
 		case c == '\\':
 			escaped = true
-		case strings.ContainsRune(";&|()\n", c):
+		case strings.ContainsRune(";&|()`\n", c):
 			endCommand()
 		case c == ' ' || c == '\t' || c == '\r':
 			endWord()
@@ -197,11 +197,21 @@ func IsPush(command string) bool {
 	return !(a.flags["--tags"] && len(a.refspecs) == 0)
 }
 
+// quotedPushRe finds a git push inside one word: a quoted string that a
+// shell may still run (bash -c '…', "$(…)", "`…`").
+var quotedPushRe = regexp.MustCompile(`\bgit(?:\.exe)?\b[\s\S]*\bpush\b`)
+
 // IsOverride reports whether command pushes and every push in it carries the
-// override push option.
+// override push option. A git push inside a quoted word counts as a push
+// without the option, as it may run unseen.
 func IsOverride(command string) bool {
 	pushes := 0
 	for _, words := range shellCommands(command) {
+		for _, w := range words {
+			if quotedPushRe.MatchString(w) {
+				return false
+			}
+		}
 		args, ok := gitPushArgs(words)
 		if !ok {
 			continue

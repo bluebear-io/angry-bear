@@ -129,7 +129,8 @@ guard. Only that
 exact value counts; other `-o` values are passed to git and ignored, and the
 text in a branch name, path or quoted string (a commit message) does not
 count. A command with several pushes is let through only when every push
-carries the option.
+carries the option, and a git push inside a quoted string or backticks
+(`bash -c '…'`, `"$(…)"`) cancels the override.
 
 The override is logged in `judge.log` and recorded as a run of its own
 (`run.json` with `override`: the command and how many violations of the

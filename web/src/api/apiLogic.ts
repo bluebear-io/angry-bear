@@ -63,6 +63,27 @@ export const apiLogic = apiBase.enhanceEndpoints({
     // Skipping a project hides its data from every filtered view.
     setProjectSkipped: {
       invalidatesTags: ['Projects', 'Skills', 'Rules', 'Settings', 'Events', 'Runs', 'Anger'],
+      onQueryStarted: async ({ key, skipped }, { dispatch, getState, queryFulfilled }) => {
+        const { util } = apiBase
+        const args = util.selectCachedArgsForQuery(
+          getState() as Parameters<typeof util.selectCachedArgsForQuery>[0],
+          'getProjects'
+        )
+        const patches = args.map((arg) =>
+          dispatch(
+            util.updateQueryData('getProjects', arg, (draft) => {
+              const project = draft.find((candidate) => candidate.key === key)
+              if (project) project.skipped = skipped
+            })
+          )
+        )
+        try {
+          await queryFulfilled
+        } catch (error) {
+          for (const patch of patches) patch.undo()
+          logger.error('Failed to change whether a project is skipped', error)
+        }
+      },
     },
     getSkills: { providesTags: ['Skills'] },
     getRules: { providesTags: ['Rules'] },

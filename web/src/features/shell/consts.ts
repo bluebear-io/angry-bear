@@ -6,6 +6,7 @@ export const SIDEBAR_ITEMS: SidebarItem[] = [
   { id: 'skills', label: 'Skills', to: '/skills' },
   { id: 'events', label: 'Events', to: '/events' },
   { id: 'judge', label: 'Judge', to: '/judge' },
+  { id: 'projects', label: 'Projects', to: '/projects' },
   { id: 'settings', label: 'Settings', to: '/settings' },
 ]
 

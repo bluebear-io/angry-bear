@@ -19,10 +19,13 @@ export const useGlobalFilters = (): GlobalFilters => {
   const filters = useAppSelector(selectFilters)
   const projects = useGetProjectsQuery()
 
-  // A saved selection can name a project the server no longer detects.
+  // A saved selection can name a project the server no longer detects, or one
+  // that has since been skipped and shows no data.
   useEffect(() => {
     if (!projects.data) return
-    const known = new Set(projects.data.map((project) => project.key))
+    const known = new Set(
+      projects.data.filter((project) => !project.skipped).map((project) => project.key)
+    )
     const kept = filters.projects.filter((key) => known.has(key))
     if (kept.length !== filters.projects.length) dispatch(setProjects(kept))
   }, [projects.data, filters.projects, dispatch])

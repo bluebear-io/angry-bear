@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Heading } from '@components/base/Heading'
 import { cn } from '@shared/utils/cn'
 
-export type SidebarRoute = '/' | '/skills' | '/events' | '/judge' | '/settings'
+export type SidebarRoute = '/' | '/skills' | '/events' | '/judge' | '/projects' | '/settings'
 
 export type SidebarItem = {
   id: string

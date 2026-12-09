@@ -80,6 +80,21 @@ describe('useGlobalFilters', () => {
     expect(JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null').projects).toEqual(['acme'])
   })
 
+  it('drops a saved project once it is skipped', async () => {
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ projects: ['acme', 'tools'], agents: [], range: '24h' })
+    )
+    server.use(
+      http.get('/api/projects', () =>
+        HttpResponse.json({ data: [detected('acme'), detected('tools', true)] })
+      )
+    )
+    const { result } = renderFilters()
+
+    await waitFor(() => expect(result.current.filters.projects).toEqual(['acme']))
+  })
+
   it('ignores a malformed saved value', () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ projects: 'acme', range: '1y' }))

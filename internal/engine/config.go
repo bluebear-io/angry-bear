@@ -356,7 +356,12 @@ func loadGlobalConfigFile(path string, defaults *GlobalConfig) (*GlobalConfig, e
 		return defaults, nil
 	}
 
+	// Keys the file omits keep their defaults: a config.json holding only
+	// {"judge":...} must not empty skill_paths.
 	var cfg GlobalConfig
+	if defaults != nil {
+		cfg = *defaults
+	}
 	err = json.Unmarshal(data, &cfg)
 	if err != nil {
 		return nil, fmt.Errorf("malformed JSON in %s: %w", path, err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -723,5 +724,30 @@ func TestLoadGlobalConfigFromDirMergesJudge(t *testing.T) {
 	}
 	if cfg.Judge == nil || !*cfg.Judge.Enabled || cfg.Judge.MaxCheckers != 3 {
 		t.Errorf("judge = %+v", cfg.Judge)
+	}
+}
+
+func TestLoadGlobalConfigFileKeepsDefaultsForMissingKeys(t *testing.T) {
+	t.Parallel()
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	err := os.WriteFile(configPath, []byte(`{"judge":{"enabled":false}}`), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loadGlobalConfigFile(configPath, globalConfigDefaults())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := globalConfigDefaults()
+	if !reflect.DeepEqual(got.SkillPaths, want.SkillPaths) {
+		t.Errorf("got SkillPaths %v, want %v", got.SkillPaths, want.SkillPaths)
+	}
+	if !reflect.DeepEqual(got.IgnorePatterns, want.IgnorePatterns) {
+		t.Errorf("got IgnorePatterns %v, want %v", got.IgnorePatterns, want.IgnorePatterns)
+	}
+	if got.StateTTLHours != want.StateTTLHours {
+		t.Errorf("got StateTTLHours %d, want %d", got.StateTTLHours, want.StateTTLHours)
 	}
 }

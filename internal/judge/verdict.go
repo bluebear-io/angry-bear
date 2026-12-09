@@ -171,8 +171,13 @@ func RefusalMessage(blocks []Violation) string {
 	if len(fixes) > 0 {
 		parts = append(parts, "Commit judge: FAIL. The push breaks these skill rules; fix them, then push again:\n"+violationLines(fixes))
 	}
+	parts = append(parts, OverrideHint)
 	return strings.Join(parts, "\n\n")
 }
+
+// OverrideHint closes every refusal: the agent may override only after the
+// user agrees.
+const OverrideHint = "To push anyway, ask the user, then run the same command with `-o " + OverrideOption + "`."
 
 // WarningsText is the text that hands the agent the warnings of a push.
 func WarningsText(warns []Violation) string {

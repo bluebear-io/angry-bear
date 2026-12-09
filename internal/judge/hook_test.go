@@ -178,6 +178,58 @@ func TestHookRefusalAndFollowUp(t *testing.T) {
 	}
 }
 
+func TestHookOverrideAllowsAnOpenRefusalAndRecordsIt(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return err }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Project = "acme/widgets"
+	h.push(r, "s1")
+	h.answer(t, blockJSON)
+	d := h.push(r, "s1")
+	if !d.Deny || !strings.HasSuffix(d.Message, "To push anyway, ask the user, then run the same command with `-o angry-bear-override`.") {
+		t.Fatalf("the refusal ends with how to override: %+v", d)
+	}
+	cmd := "git push -u origin feat -o angry-bear-override"
+	if d := Hook(Input{Session: "s1", Command: cmd, Cwd: r.dir}, h.env()); d.Deny {
+		t.Fatalf("an override allows the push: %+v", d)
+	}
+	if len(h.started) != 1 {
+		t.Errorf("an override starts no run: %d runs", len(h.started))
+	}
+	runs, err := ListRuns(filepath.Join(h.s.StateDir, "runs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o *RunMeta
+	for i := range runs {
+		if runs[i].Override != nil {
+			o = &runs[i]
+		}
+	}
+	if o == nil {
+		t.Fatalf("the override is recorded: %+v", runs)
+	}
+	if o.Project != "acme/widgets" || o.Branch != "feat" || o.Session != "s1" || o.Override.Command != cmd || o.Override.Violations != 1 || o.Started.IsZero() {
+		t.Errorf("override record = %+v %+v", o, o.Override)
+	}
+	if d := h.push(r, "s1"); !d.Deny || !strings.Contains(d.Message, "FAIL") {
+		t.Errorf("a push without the override is refused again: %+v", d)
+	}
+}
+
+func TestHookOverrideStartsNoRunOnANewPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	if d := Hook(Input{Session: "s1", Command: "git push --push-option=angry-bear-override", Cwd: r.dir}, h.env()); d.Deny || len(h.started) > 0 {
+		t.Errorf("an override neither waits for nor starts a run: %+v, %d runs", d, len(h.started))
+	}
+	runs, _ := ListRuns(filepath.Join(h.s.StateDir, "runs"))
+	if len(runs) != 1 || runs[0].Override == nil || runs[0].Override.Violations != 0 {
+		t.Errorf("the override is recorded with no violations: %+v", runs)
+	}
+}
+
 func TestHookRefusalHoldsWhateverTheNextCommitTouches(t *testing.T) {
 	r := newRepo(t)
 	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return err }\n"})

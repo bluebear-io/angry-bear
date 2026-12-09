@@ -51,6 +51,15 @@ const outcomeLook = (outcome: RunOutcome, summary: RunSummary): Look => {
         className: 'border-warning',
         titleClass: 'text-warning',
       }
+    case 'overridden':
+      return {
+        title: summary.overridden
+          ? `Push overridden · ${plural(summary.overridden, 'violation')} let through`
+          : 'Push overridden',
+        note: 'pushed with -o angry-bear-override: the judge did not run',
+        className: 'border-severity-high bg-severity-high-deep/20',
+        titleClass: 'text-severity-high-soft',
+      }
     default: {
       const exhaustive: never = outcome
       return exhaustive

@@ -1,5 +1,6 @@
 import {
   ERROR_SUMMARY,
+  OVERRIDDEN_SUMMARY,
   PASSED_SUMMARY,
   REFUSED_SUMMARY,
   REFUSED_VERDICT,
@@ -20,6 +21,7 @@ export default {
   Passed: (
     <VerdictCardView verdict={{ verdict: 'pass', violations: [] }} summary={PASSED_SUMMARY} />
   ),
+  Overridden: <VerdictCardView verdict={undefined} summary={OVERRIDDEN_SUMMARY} />,
   Error: (
     <VerdictCardView
       verdict={{ verdict: 'error', violations: null, message: ERROR_SUMMARY.message }}

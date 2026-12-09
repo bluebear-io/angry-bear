@@ -9,7 +9,8 @@ import (
 // runSummary is a run's outcome as the judge decides it: Refused comes from
 // judge.Decide, so the console never re-implements what refuses a push.
 type runSummary struct {
-	// Status is "running" until the verdict event, then the verdict.
+	// Status is "running" until the verdict event, then the verdict;
+	// "overridden" for a push let through with the override option.
 	Status   string `json:"status"`
 	Refused  bool   `json:"refused"`
 	Blocking int    `json:"blocking"`
@@ -21,6 +22,9 @@ type runSummary struct {
 	TotalCost       float64 `json:"total_cost"`
 	DurationSeconds *int    `json:"duration_seconds,omitempty"`
 	Message         string  `json:"message,omitempty"`
+	// Overridden is how many violations of an open refusal an overridden
+	// push let through.
+	Overridden int `json:"overridden,omitempty"`
 }
 
 // runDTO is a run's metadata with its summary, as the runs list and the
@@ -33,6 +37,9 @@ type runDTO struct {
 }
 
 func summarizeRun(meta judge.RunMeta, evs []judge.RunEvent) runSummary {
+	if meta.Override != nil {
+		return runSummary{Status: "overridden", Overridden: meta.Override.Violations}
+	}
 	sum := runSummary{Status: "running"}
 	for _, e := range evs {
 		switch {

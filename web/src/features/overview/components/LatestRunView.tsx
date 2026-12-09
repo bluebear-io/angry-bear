@@ -29,6 +29,12 @@ const renderOutcome = (outcome: LatestRunSummary['outcome']) => {
           error
         </Badge>
       )
+    case 'overridden':
+      return (
+        <Badge variant="outline" className="border-severity-high text-severity-high-soft">
+          overridden
+        </Badge>
+      )
     default: {
       const exhaustive: never = outcome
       return exhaustive

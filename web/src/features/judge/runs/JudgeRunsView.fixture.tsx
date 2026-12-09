@@ -1,5 +1,6 @@
 import {
   ERROR_SUMMARY,
+  OVERRIDDEN_SUMMARY,
   REFUSED_SUMMARY,
   RUNNING_SUMMARY,
   SAMPLE_RUN_META,
@@ -18,6 +19,7 @@ const run = (id: string, started: string, summary: RunSummary): RunListItem => (
 })
 
 const runs: RunListItem[] = [
+  { ...run('r6', '2026-12-08T10:25:00Z', OVERRIDDEN_SUMMARY), checkers: null },
   run('r5', '2026-12-08T10:20:00Z', RUNNING_SUMMARY),
   run('r4', '2026-12-08T10:15:00Z', REFUSED_SUMMARY),
   run('r3', '2026-12-08T10:10:00Z', WARNING_ONLY_SUMMARY),

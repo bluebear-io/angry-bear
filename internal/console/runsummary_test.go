@@ -74,6 +74,14 @@ func TestSummarizeRun(t *testing.T) {
 	}
 }
 
+func TestSummarizeOverride(t *testing.T) {
+	meta := judge.RunMeta{Started: summaryStart, Override: &judge.Override{Command: "git push -o angry-bear-override", Violations: 2}}
+	got := summarizeRun(meta, nil)
+	if got.Status != "overridden" || got.Overridden != 2 || got.Refused || got.Blocking != 0 {
+		t.Errorf("summary = %+v, want overridden with 2 violations let through", got)
+	}
+}
+
 func ptr(n int) *int { return &n }
 
 func withCost(e judge.RunEvent, cost float64) judge.RunEvent {

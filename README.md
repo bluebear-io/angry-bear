@@ -351,6 +351,22 @@ fix. Verdicts are cached by content, so the same change is not judged twice.
 A commit with a `Port-of: <checkout> <base>..<head>` trailer that copies a
 merged change unchanged is not judged again.
 
+### Overriding the judge
+
+To push past the judge, add the push option `angry-bear-override`:
+
+```bash
+git push -o angry-bear-override
+```
+
+The judge lets the push through without running, records it, and the console
+lists it as **Overridden**; the bear does not count it. Every refusal tells
+the agent to ask you before it overrides. angry-bear asks nothing itself: to
+be asked, add a personal policy rule in the Bluebear app with trigger type
+`command`, matcher `command_regex` = `git push.*angry-bear-override` and
+action `ask`. Without such a rule, the push goes through. Details are in
+[docs/judge.md](docs/judge.md#override).
+
 Settings live under `judge` in `config.json`; see
 [docs/configuration.md](docs/configuration.md#judge-object). The design is in
 [docs/judge.md](docs/judge.md).

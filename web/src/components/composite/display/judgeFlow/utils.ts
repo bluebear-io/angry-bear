@@ -12,6 +12,8 @@ export const runOutcome = (summary: RunSummary): RunOutcome => {
       return summary.refused ? 'refused' : 'warned'
     case 'error':
       return 'error'
+    case 'overridden':
+      return 'overridden'
     default: {
       const exhaustive: never = summary.status
       return exhaustive

@@ -23,6 +23,19 @@ export default {
       <LatestRunView run={{ ...run, outcome: 'passed', violationCount: 0, message: undefined }} />
     </FixtureRouter>
   ),
+  Overridden: (
+    <FixtureRouter>
+      <LatestRunView
+        run={{
+          ...run,
+          outcome: 'overridden',
+          checkerCount: 0,
+          violationCount: 0,
+          message: undefined,
+        }}
+      />
+    </FixtureRouter>
+  ),
   Running: (
     <FixtureRouter>
       <LatestRunView run={{ ...run, outcome: 'running', violationCount: 0, message: undefined }} />

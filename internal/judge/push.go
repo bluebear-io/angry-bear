@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,11 +51,23 @@ var valueOpts = map[string]bool{
 	"-o": true, "--push-option": true, "--repo": true, "--receive-pack": true, "--exec": true,
 }
 
-// pushArgs is what a push command names: its remote and refspecs, and its
-// flags (each without its value).
+// OverrideOption is the push option (`git push -o angry-bear-override`) that
+// lets a push through the judge.
+const OverrideOption = "angry-bear-override"
+
+// pushArgs is what a push command names: its remote and refspecs, its flags
+// (each without its value) and its push options' values.
 type pushArgs struct {
-	refspecs []string
-	flags    map[string]bool
+	refspecs    []string
+	flags       map[string]bool
+	pushOptions []string
+}
+
+func unquote(w string) string {
+	if len(w) >= 2 && (w[0] == '"' || w[0] == '\'') && w[len(w)-1] == w[0] {
+		return w[1 : len(w)-1]
+	}
+	return w
 }
 
 func parsePush(rest string) pushArgs {
@@ -69,14 +82,25 @@ func parsePush(rest string) pushArgs {
 			continue
 		}
 		name := w
-		if k := strings.Index(w, "="); k > 0 {
+		k := strings.Index(w, "=")
+		if k > 0 {
 			name = w[:k]
+		}
+		if strings.HasPrefix(w, "-o") && len(w) > 2 {
+			name = "-o"
+			a.pushOptions = append(a.pushOptions, unquote(w[2:]))
+		}
+		if name == "--push-option" && k > 0 {
+			a.pushOptions = append(a.pushOptions, unquote(w[k+1:]))
 		}
 		a.flags[name] = true
 		if name == "--repo" {
 			repo = true
 		}
 		if valueOpts[w] {
+			if (w == "-o" || w == "--push-option") && i+1 < len(fields) {
+				a.pushOptions = append(a.pushOptions, unquote(fields[i+1]))
+			}
 			i++
 		}
 	}
@@ -99,6 +123,16 @@ func IsPush(command string) bool {
 		return false
 	}
 	return !(a.flags["--tags"] && len(a.refspecs) == 0)
+}
+
+// IsOverride reports whether command is a push carrying the override push
+// option.
+func IsOverride(command string) bool {
+	m := pushRe.FindStringSubmatch(command)
+	if m == nil {
+		return false
+	}
+	return slices.Contains(parsePush(m[1]).pushOptions, OverrideOption)
 }
 
 // PushTarget returns "" when the push in command sends only the checked-out

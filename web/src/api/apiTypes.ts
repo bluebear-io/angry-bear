@@ -125,6 +125,8 @@ type RawRunMeta = {
   // Absent in runs recorded before the judge recorded its models.
   checker_model?: string
   parent_model?: string
+  // Set on a push let through with the override push option: no checker ran.
+  override?: { command: string; violations: number }
 }
 
 type RawViolation = {
@@ -177,7 +179,7 @@ type RawRunEvent = {
 // Computed by the console from the judge's own rules: refused means the
 // judge's Decide found a blocking violation.
 type RawRunSummary = {
-  status: 'running' | 'pass' | 'fail' | 'error'
+  status: 'running' | 'pass' | 'fail' | 'error' | 'overridden'
   refused: boolean
   blocking: number
   warnings: number
@@ -188,6 +190,8 @@ type RawRunSummary = {
   total_cost: number
   duration_seconds?: number
   message?: string
+  // How many violations of an open refusal an overridden push let through.
+  overridden?: number
 }
 
 type RawRunListItem = RawRunMeta & { project: string; summary: RawRunSummary }

@@ -19,6 +19,8 @@ export const runStatus = (flow: FlowState, summary: RunSummary): RunStatus => {
       return { text: 'Passed with warnings', tone: 'warned' }
     case 'error':
       return { text: 'Judge error', tone: 'warned' }
+    case 'overridden':
+      return { text: 'Overridden', tone: 'warned' }
     default: {
       const exhaustive: never = outcome
       return exhaustive

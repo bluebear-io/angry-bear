@@ -111,6 +111,27 @@ judge only the delta from the refused HEAD to the new HEAD. The parent checks
 whether each earlier violation is fixed. Nothing new is hunted in lines the
 fix did not change.
 
+## Override
+
+A push carrying git's push option `angry-bear-override` (`-o
+angry-bear-override`, `-oangry-bear-override`, `--push-option=…` or
+`--push-option …`, anywhere among the push's arguments) is let through: the
+judge starts no run, waits for none and ignores an open refusal. Only that
+exact value counts; other `-o` values are passed to git and ignored, and the
+text in a branch name, path or commit message does not count.
+
+The override is logged in `judge.log` and recorded as a run of its own
+(`run.json` with `override`: the command and how many violations of the
+branch's open refusal it let through; no events). The console lists it as
+**Overridden** and the anger score does not count it. The refusal stays open:
+the next push without the option is refused again.
+
+Every refusal ends with: "To push anyway, ask the user, then run the same
+command with `-o angry-bear-override`." angry-bear asks no one itself; a
+separate HITL hook, such as a Bluebear policy rule matching
+`git push.*angry-bear-override` with action `ask`, asks the user. Without
+one, the push simply goes through.
+
 ## Caching, lock and background run
 
 - The **verdict key** is a SHA-256 of the change, its files, the text of its

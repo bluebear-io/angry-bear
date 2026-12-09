@@ -153,6 +153,15 @@ export const REFUSED_SUMMARY: RunSummary = {
   durationSeconds: 34,
 }
 
+export const OVERRIDDEN_SUMMARY: RunSummary = {
+  status: 'overridden',
+  refused: false,
+  blocking: 0,
+  warnings: 0,
+  totalCost: 0,
+  overridden: 2,
+}
+
 export const UNREADABLE_REASON = 'no readable verdict'
 
 export const ERROR_MESSAGE = 'no readable verdict from the checkers of go-tests after 10 s'

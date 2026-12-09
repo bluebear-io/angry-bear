@@ -41,6 +41,32 @@ func TestIsPush(t *testing.T) {
 	}
 }
 
+func TestIsOverride(t *testing.T) {
+	tests := []struct {
+		cmd  string
+		want bool
+	}{
+		{"git push -o angry-bear-override", true},
+		{"git push -oangry-bear-override origin feat", true},
+		{"git push --push-option=angry-bear-override origin feat", true},
+		{"git push --push-option angry-bear-override origin feat", true},
+		{"git push -u -o ci.skip origin feat -o angry-bear-override --force-with-lease", true},
+		{"git push origin feat -o 'angry-bear-override'", true},
+		{"git push -o ci.skip origin feat", false},
+		{"git push origin angry-bear-override", false},
+		{"git push origin feat/angry-bear-override", false},
+		{"git push -o angry-bear-override-later origin feat", false},
+		{"git push --push-option=xangry-bear-override origin feat", false},
+		{`git commit -m "-o angry-bear-override" && git push origin feat`, false},
+		{"git stash push -o angry-bear-override", false},
+	}
+	for _, tt := range tests {
+		if got := IsOverride(tt.cmd); got != tt.want {
+			t.Errorf("IsOverride(%q) = %v, want %v", tt.cmd, got, tt.want)
+		}
+	}
+}
+
 func TestPushTarget(t *testing.T) {
 	for _, ok := range []string{"git push", "git push origin", "git push -u origin feat", "git push origin HEAD", "git push origin +feat", "git push origin HEAD:refs/heads/feat"} {
 		if why := PushTarget(ok, "feat"); why != "" {

@@ -44,6 +44,37 @@ type RunMeta struct {
 	// before they were.
 	CheckerModel string `json:"checker_model,omitempty"`
 	ParentModel  string `json:"parent_model,omitempty"`
+	// Override is set on a push let through with the override option: no
+	// checker ran.
+	Override *Override `json:"override,omitempty"`
+}
+
+// Override is a push let through the judge with the override push option.
+type Override struct {
+	Command string `json:"command"`
+	// Violations is how many violations of an open refusal of the branch the
+	// push let through.
+	Violations int `json:"violations"`
+}
+
+// RecordOverride records an overridden push as a run of its own under dir
+// (the runs directory) and prunes old runs.
+func RecordOverride(dir string, meta RunMeta) error {
+	runDir := filepath.Join(dir, meta.ID)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return fmt.Errorf("creating run dir: %w", err)
+	}
+	data, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("encoding run: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), data, 0o644); err != nil {
+		return fmt.Errorf("writing run: %w", err)
+	}
+	if err := PruneRuns(dir, KeepRuns); err != nil {
+		return fmt.Errorf("pruning runs: %w", err)
+	}
+	return nil
 }
 
 // RunEvent is one step of a run.

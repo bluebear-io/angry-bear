@@ -74,7 +74,33 @@ func Hook(in Input, env Env) Decision {
 		}
 		return Decision{Context: WarningsText(warns)}
 	}
+	if IsOverride(in.Command) {
+		recordOverride(top, session, in.Command, s, store)
+		return allow()
+	}
 	return pre(top, session, in.Command, s, rules, store, env)
+}
+
+// recordOverride logs an overridden push and records it as a run; a failure
+// to record is logged and never refuses the push.
+func recordOverride(top, session, command string, s Settings, store *Store) {
+	branch := gitLine(top, "symbolic-ref", "--short", "HEAD")
+	violations := 0
+	if judged := store.Judged(top, branch); branch != "" && judged != nil {
+		violations = len(judged.OpenViolations)
+	}
+	store.Log(map[string]any{"top": top, "project": s.Project, "branch": branch, "session": session, "command": command, "override": violations})
+	now := store.Now()
+	id, err := NewRunID(now)
+	if err == nil {
+		err = RecordOverride(filepath.Join(store.Dir, "runs"), RunMeta{
+			ID: id, Top: top, Project: s.Project, Branch: branch, Session: session, Started: now.UTC(),
+			Override: &Override{Command: command, Violations: violations},
+		})
+	}
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the override is not recorded: " + err.Error()})
+	}
 }
 
 func pre(top, session, command string, s Settings, rules []engine.MatchedRule, store *Store, env Env) Decision {

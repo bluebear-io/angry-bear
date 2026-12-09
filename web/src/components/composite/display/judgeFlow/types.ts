@@ -65,7 +65,7 @@ export type FeedItem = {
 }
 
 // What a run's summary means for the push: a fail refuses only with a blocking violation.
-export type RunOutcome = 'running' | 'passed' | 'warned' | 'refused' | 'error'
+export type RunOutcome = 'running' | 'passed' | 'warned' | 'refused' | 'error' | 'overridden'
 
 export type FlowState = {
   root: RootState

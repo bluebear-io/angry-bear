@@ -99,17 +99,16 @@ func (s *Server) selectedCheckouts(f filter) ([]checkout, error) {
 	return out, nil
 }
 
-// requireProject answers 400 unless key is a detected, non-skipped project
-// with a checkout on this machine, and returns that checkout.
-func (s *Server) requireProject(w http.ResponseWriter, key string) (string, bool) {
+// lookupProject answers 400 unless key is a detected, non-skipped project.
+func (s *Server) lookupProject(w http.ResponseWriter, key string) (project.Project, bool) {
 	if key == "" {
 		writeError(w, http.StatusBadRequest, "project is required")
-		return "", false
+		return project.Project{}, false
 	}
 	sc, err := s.newScope(filter{})
 	if err != nil {
 		serverError(w, "listing projects", err)
-		return "", false
+		return project.Project{}, false
 	}
 	for _, p := range sc.list {
 		if p.Key != key {
@@ -117,15 +116,25 @@ func (s *Server) requireProject(w http.ResponseWriter, key string) (string, bool
 		}
 		if sc.skipped[key] {
 			writeError(w, http.StatusBadRequest, "project is skipped")
-			return "", false
+			return project.Project{}, false
 		}
-		root, ok := project.ExistingRoot(p)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "project has no checkout on this machine")
-			return "", false
-		}
-		return root, true
+		return p, true
 	}
 	writeError(w, http.StatusBadRequest, "unknown project")
-	return "", false
+	return project.Project{}, false
+}
+
+// requireProject is lookupProject that also answers 400 unless the project
+// has a checkout on this machine, and returns that checkout.
+func (s *Server) requireProject(w http.ResponseWriter, key string) (string, bool) {
+	p, ok := s.lookupProject(w, key)
+	if !ok {
+		return "", false
+	}
+	root, ok := project.ExistingRoot(p)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "project has no checkout on this machine")
+		return "", false
+	}
+	return root, true
 }

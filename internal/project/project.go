@@ -50,6 +50,16 @@ func dirOf(home, key string) string {
 	return filepath.Join(home, ".angry-bear", "repos", name)
 }
 
+// ConfigDir is the repo config directory whose config.json the hooks merge
+// for project key. A path-keyed project (no remote) has none: the hooks apply
+// no project settings to it.
+func ConfigDir(home, key string) (string, bool) {
+	if filepath.IsAbs(key) {
+		return "", false
+	}
+	return dirOf(home, key), true
+}
+
 // Record notes that agent ran a hook in root at the given time.
 func Record(home, root, agent string, at time.Time) error {
 	key := KeyOf(root)

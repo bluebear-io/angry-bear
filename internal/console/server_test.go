@@ -771,50 +771,72 @@ type settingsResponse struct {
 	} `json:"data"`
 }
 
-func TestSettingsLevels(t *testing.T) {
-	s, home := newTestServer(t, nil)
-	rootA, keyA := recordRepo(t, home)
-	_, keyB := recordRepo(t, home)
-	if err := engine.SetSkipped(home, keyB, true); err != nil {
+func getSettings(t *testing.T, s *Server, query string) settingsResponse {
+	t.Helper()
+	rec := do(t, s, "GET", "/api/settings"+query, "", nil)
+	var got settingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("GET settings%s: decoding %s: %v", query, rec.Body, err)
+	}
+	return got
+}
+
+func putSettings(t *testing.T, s *Server, query string, g engine.GlobalConfig) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(g)
+	if err != nil {
 		t.Fatal(err)
 	}
-	appendTo(t, filepath.Join(rootA, ".angry-bear", "config.json"), `{"default_agent":"cursor"}`)
-	qA := "?project=" + url.QueryEscape(keyA)
-	qBoth := qA + "&project=" + url.QueryEscape(keyB)
+	return do(t, s, "PUT", "/api/settings"+query, string(body), authed)
+}
+
+// recordSlugRepo records a checkout of acme/widgets and returns the repo
+// config dir the hooks read its settings from.
+func recordSlugRepo(t *testing.T, home string) string {
+	t.Helper()
+	root := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	if err := project.Record(home, root, "claude", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return engine.RepoConfigDir(home, engine.ResolveRepoIdentity(root))
+}
+
+func TestSettingsLevels(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	repoDir := recordSlugRepo(t, home)
+	_, pathKey := recordRepo(t, home)
+	_, skippedKey := recordRepo(t, home)
+	if err := engine.SetSkipped(home, skippedKey, true); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, filepath.Join(repoDir, "config.json"), `{"default_agent":"cursor"}`)
+	qSlug := "?project=acme%2Fwidgets"
 
 	cases := []struct {
-		name         string
-		query        string
-		wantLevel    string
-		wantAgent    string
-		wantPutCode  int
-		putAgent     string
-		writtenAt    string
-		keepsSkipped bool
+		name        string
+		query       string
+		wantLevel   string
+		wantAgent   string
+		wantPutCode int
+		putAgent    string
+		writtenAt   string
 	}{
 		{"no project edits the machine defaults", "", "global", "*", http.StatusOK, "claude",
-			filepath.Join(home, ".angry-bear", "config.json"), true},
-		{"one project edits its own config", qA, "project", "cursor", http.StatusOK, "codex",
-			filepath.Join(rootA, ".angry-bear", "config.json"), false},
-		{"several projects are read-only", qBoth, "none", "claude", http.StatusBadRequest, "", "", false},
+			filepath.Join(home, ".angry-bear", "config.json")},
+		{"a project with a remote edits its repo config dir", qSlug, "project", "cursor", http.StatusOK, "codex",
+			filepath.Join(repoDir, "config.json")},
+		{"a project without a remote is read-only", "?project=" + url.QueryEscape(pathKey), "none", "claude", http.StatusBadRequest, "x", ""},
+		{"several projects are read-only", qSlug + "&project=" + url.QueryEscape(pathKey), "none", "claude", http.StatusBadRequest, "x", ""},
 	}
 	for _, c := range cases {
-		rec := do(t, s, "GET", "/api/settings"+c.query, "", nil)
-		var got settingsResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-			t.Fatalf("%s: decoding %s: %v", c.name, rec.Body, err)
-		}
+		got := getSettings(t, s, c.query)
 		if got.Data.EditableLevel != c.wantLevel || got.Data.Settings.DefaultAgent != c.wantAgent {
 			t.Errorf("%s: GET got level %q agent %q, want %q %q", c.name, got.Data.EditableLevel, got.Data.Settings.DefaultAgent, c.wantLevel, c.wantAgent)
 		}
 		edited := got.Data.Settings
 		edited.DefaultAgent = c.putAgent
 		edited.SkippedProjects = nil
-		body, err := json.Marshal(edited)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec = do(t, s, "PUT", "/api/settings"+c.query, string(body), authed)
+		rec := putSettings(t, s, c.query, edited)
 		if rec.Code != c.wantPutCode {
 			t.Fatalf("%s: PUT got %d (%s), want %d", c.name, rec.Code, rec.Body, c.wantPutCode)
 		}
@@ -832,12 +854,72 @@ func TestSettingsLevels(t *testing.T) {
 		if onDisk.DefaultAgent != c.putAgent {
 			t.Errorf("%s: %s default_agent got %q, want %q", c.name, c.writtenAt, onDisk.DefaultAgent, c.putAgent)
 		}
-		if c.keepsSkipped && !slices.Contains(onDisk.SkippedProjects, keyB) {
-			t.Errorf("%s: %s skipped_projects got %v, want it to keep %s", c.name, c.writtenAt, onDisk.SkippedProjects, keyB)
-		}
+	}
+	machine, err := engine.LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(machine.SkippedProjects, skippedKey) {
+		t.Errorf("machine skipped_projects got %v, want it to keep %s", machine.SkippedProjects, skippedKey)
+	}
+	hook, err := engine.LoadGlobalConfigFromDir(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hook.DefaultAgent != "codex" {
+		t.Errorf("hook's view of the project default_agent got %q, want codex", hook.DefaultAgent)
 	}
 	if rec := do(t, s, "GET", "/api/settings?project=acme%2Fnope", "", nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown project: got %d, want 400", rec.Code)
+	}
+}
+
+func TestProjectSettingsFollowMachineDefaults(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	repoDir := recordSlugRepo(t, home)
+	setJudge := func(enabled bool) {
+		t.Helper()
+		err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+			cfg["skill_ttl_minutes"] = 30
+			cfg["judge"] = map[string]any{"enabled": enabled, "checker_model": "sonnet"}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	setJudge(false)
+	q := "?project=acme%2Fwidgets"
+
+	edited := getSettings(t, s, q).Data.Settings
+	edited.SkillTTLMinutes = 45
+	if rec := putSettings(t, s, q, edited); rec.Code != http.StatusOK {
+		t.Fatalf("PUT got %d (%s), want 200", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(filepath.Join(repoDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk map[string]any
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if len(onDisk) != 1 || onDisk["skill_ttl_minutes"] != float64(45) {
+		t.Errorf("project file got %s, want only skill_ttl_minutes 45", data)
+	}
+
+	setJudge(true)
+	hook, err := engine.LoadGlobalConfigFromDir(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hook.Judge == nil || hook.Judge.Enabled == nil || !*hook.Judge.Enabled || hook.SkillTTLMinutes != 45 {
+		t.Errorf("effective project settings got judge %+v ttl %d, want judge enabled by the machine and ttl 45", hook.Judge, hook.SkillTTLMinutes)
+	}
+
+	cleared := getSettings(t, s, q).Data.Settings
+	cleared.SkillTTLMinutes = 0
+	if rec := putSettings(t, s, q, cleared); rec.Code != http.StatusBadRequest {
+		t.Errorf("clearing a machine value: got %d (%s), want 400", rec.Code, rec.Body)
 	}
 }
 

@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/bluebear-io/angry-bear/internal/state"
 	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
@@ -403,8 +407,8 @@ func (s *Server) clearEvents(w http.ResponseWriter, r *http.Request) {
 // Settings levels: what PUT /api/settings writes for a project selection.
 const (
 	levelGlobal  = "global"  // no project selected: the machine config.json
-	levelProject = "project" // one project: its <root>/.angry-bear/config.json
-	levelNone    = "none"    // several projects: read-only machine defaults
+	levelProject = "project" // one project with a remote: its repo config dir's config.json
+	levelNone    = "none"    // several projects, or one without a remote: read-only machine defaults
 )
 
 type settingsDTO struct {
@@ -413,23 +417,30 @@ type settingsDTO struct {
 }
 
 // settingsLevel resolves the selection's settings level and, for one
-// project, its checkout.
+// project, the repo config dir the hooks read its settings from.
 func (s *Server) settingsLevel(w http.ResponseWriter, r *http.Request) (string, string, bool) {
 	keys := r.URL.Query()["project"]
 	switch len(keys) {
 	case 0:
 		return levelGlobal, "", true
 	case 1:
-		root, ok := s.requireProject(w, keys[0])
-		return levelProject, root, ok
+		p, ok := s.lookupProject(w, keys[0])
+		if !ok {
+			return "", "", false
+		}
+		dir, ok := project.ConfigDir(s.opts.Home, p.Key)
+		if !ok {
+			return levelNone, "", true
+		}
+		return levelProject, dir, true
 	default:
 		return levelNone, "", true
 	}
 }
 
-func (s *Server) loadSettings(level, root string) (settingsDTO, error) {
+func (s *Server) loadSettings(level, dir string) (settingsDTO, error) {
 	if level == levelProject {
-		g, err := engine.LoadGlobalConfigFrom(s.opts.Home, root)
+		g, err := engine.LoadGlobalConfigFromDirWith(s.opts.Home, dir)
 		if err != nil {
 			return settingsDTO{}, fmt.Errorf("loading project settings: %w", err)
 		}
@@ -443,11 +454,11 @@ func (s *Server) loadSettings(level, root string) (settingsDTO, error) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	level, root, ok := s.settingsLevel(w, r)
+	level, dir, ok := s.settingsLevel(w, r)
 	if !ok {
 		return
 	}
-	d, err := s.loadSettings(level, root)
+	d, err := s.loadSettings(level, dir)
 	if err != nil {
 		serverError(w, "loading settings", err)
 		return
@@ -455,16 +466,16 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeData(w, d)
 }
 
-// putSettings writes the selection's config file. The skip list is managed by
-// PUT /api/projects/skip: the machine file keeps its own and a project file
-// never holds one.
+// putSettings takes the full effective settings the selection should have.
+// The skip list is managed by PUT /api/projects/skip: the machine file keeps
+// its own and a project file never holds one.
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	level, root, ok := s.settingsLevel(w, r)
+	level, dir, ok := s.settingsLevel(w, r)
 	if !ok {
 		return
 	}
 	if level == levelNone {
-		writeError(w, http.StatusBadRequest, "settings of several projects are read-only; select one project or none")
+		writeError(w, http.StatusBadRequest, "settings are read-only for several projects or a project without a remote; select one repository or none")
 		return
 	}
 	var body engine.GlobalConfig
@@ -473,22 +484,29 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
-	path := engine.ProjectConfigPath(root)
-	body.SkippedProjects = nil
-	if level == levelGlobal {
-		current, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
-		if err != nil {
-			serverError(w, "loading global config", err)
-			return
-		}
-		path = engine.GlobalConfigPath(s.opts.Home)
-		body.SkippedProjects = current.SkippedProjects
-	}
-	if err := writeConfigFile(path, &body); err != nil {
-		serverError(w, "saving settings", err)
+	machine, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
+	if err != nil {
+		serverError(w, "loading global config", err)
 		return
 	}
-	d, err := s.loadSettings(level, root)
+	if level == levelGlobal {
+		body.SkippedProjects = machine.SkippedProjects
+		if err := writeConfigFile(engine.GlobalConfigPath(s.opts.Home), &body); err != nil {
+			serverError(w, "saving settings", err)
+			return
+		}
+	} else {
+		over, status, msg := projectOverrides(machine, &body)
+		if status != 0 {
+			writeError(w, status, msg)
+			return
+		}
+		if err := writeConfigFile(filepath.Join(dir, "config.json"), over); err != nil {
+			serverError(w, "saving settings", err)
+			return
+		}
+	}
+	d, err := s.loadSettings(level, dir)
 	if err != nil {
 		serverError(w, "reloading settings", err)
 		return
@@ -496,8 +514,77 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	writeData(w, d)
 }
 
-func writeConfigFile(path string, g *engine.GlobalConfig) error {
-	data, err := json.MarshalIndent(g, "", "  ")
+func configMap(g *engine.GlobalConfig) (map[string]any, error) {
+	data, err := json.Marshal(g)
+	if err != nil {
+		return nil, fmt.Errorf("encoding settings: %w", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("decoding settings: %w", err)
+	}
+	delete(m, "skipped_projects")
+	return m, nil
+}
+
+// changedKeys is the entries of want whose value differs from base.
+func changedKeys(base, want map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range want {
+		if !reflect.DeepEqual(base[k], v) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// projectOverrides is the repo config.json that gives a project the desired
+// effective settings: only the values that differ from the machine defaults,
+// so every other value keeps following the machine. It rejects a desired
+// value the merge cannot express, such as clearing a machine value.
+func projectOverrides(machine, desired *engine.GlobalConfig) (map[string]any, int, string) {
+	m, err := configMap(machine)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err.Error()
+	}
+	d, err := configMap(desired)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err.Error()
+	}
+	mJudge, _ := m["judge"].(map[string]any)
+	dJudge, _ := d["judge"].(map[string]any)
+	delete(m, "judge")
+	delete(d, "judge")
+	over := changedKeys(m, d)
+	if judge := changedKeys(mJudge, dJudge); len(judge) > 0 {
+		over["judge"] = judge
+	}
+
+	data, err := json.Marshal(over)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Sprintf("encoding overrides: %v", err)
+	}
+	var candidate engine.GlobalConfig
+	if err := json.Unmarshal(data, &candidate); err != nil {
+		return nil, http.StatusInternalServerError, fmt.Sprintf("decoding overrides: %v", err)
+	}
+	got, err := configMap(engine.MergeRepoConfig(machine, &candidate))
+	if err != nil {
+		return nil, http.StatusInternalServerError, err.Error()
+	}
+	want, err := configMap(desired)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err.Error()
+	}
+	if lost := changedKeys(got, want); len(lost) > 0 {
+		names := slices.Sorted(maps.Keys(lost))
+		return nil, http.StatusBadRequest, "a project cannot clear or zero these machine settings: " + strings.Join(names, ", ")
+	}
+	return over, 0, ""
+}
+
+func writeConfigFile(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding settings: %w", err)
 	}

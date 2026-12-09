@@ -315,23 +315,8 @@ func LoadGlobalConfig(projectRoot string) (*GlobalConfig, error) {
 	return mergeProjectConfig(base, projectRoot)
 }
 
-// LoadGlobalConfigFrom is LoadGlobalConfig with the machine defaults read
-// from <home>/.angry-bear/config.json.
-func LoadGlobalConfigFrom(home, projectRoot string) (*GlobalConfig, error) {
-	base, err := LoadGlobalDefaultsFrom(home)
-	if err != nil {
-		return nil, fmt.Errorf("loading global defaults: %w", err)
-	}
-	return mergeProjectConfig(base, projectRoot)
-}
-
-// ProjectConfigPath is the project-level config.json LoadGlobalConfig merges.
-func ProjectConfigPath(projectRoot string) string {
-	return filepath.Join(projectRoot, configDirName, "config.json")
-}
-
 func mergeProjectConfig(base *GlobalConfig, projectRoot string) (*GlobalConfig, error) {
-	configPath := ProjectConfigPath(projectRoot)
+	configPath := filepath.Join(projectRoot, configDirName, "config.json")
 	project, err := loadGlobalConfigFile(configPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("loading project config %s: %w", configPath, err)
@@ -464,6 +449,20 @@ func LoadGlobalConfigFromDir(dir string) (*GlobalConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	return mergeRepoConfigFile(base, dir)
+}
+
+// LoadGlobalConfigFromDirWith is LoadGlobalConfigFromDir with the machine
+// defaults read from <home>/.angry-bear/config.json.
+func LoadGlobalConfigFromDirWith(home, dir string) (*GlobalConfig, error) {
+	base, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		return nil, fmt.Errorf("loading global defaults: %w", err)
+	}
+	return mergeRepoConfigFile(base, dir)
+}
+
+func mergeRepoConfigFile(base *GlobalConfig, dir string) (*GlobalConfig, error) {
 	if dir == "" {
 		return base, nil
 	}
@@ -475,24 +474,31 @@ func LoadGlobalConfigFromDir(dir string) (*GlobalConfig, error) {
 	if project == nil {
 		return base, nil
 	}
-	// Merge
-	if project.SkillTTLMinutes > 0 {
-		base.SkillTTLMinutes = project.SkillTTLMinutes
+	return MergeRepoConfig(base, project), nil
+}
+
+// MergeRepoConfig returns base with the non-zero fields of a repo config.json
+// applied, as LoadGlobalConfigFromDir merges them. A zero field cannot clear
+// a machine value.
+func MergeRepoConfig(base, over *GlobalConfig) *GlobalConfig {
+	m := *base
+	if over.SkillTTLMinutes > 0 {
+		m.SkillTTLMinutes = over.SkillTTLMinutes
 	}
-	if project.StateTTLHours > 0 {
-		base.StateTTLHours = project.StateTTLHours
+	if over.StateTTLHours > 0 {
+		m.StateTTLHours = over.StateTTLHours
 	}
-	if project.DefaultAgent != "" {
-		base.DefaultAgent = project.DefaultAgent
+	if over.DefaultAgent != "" {
+		m.DefaultAgent = over.DefaultAgent
 	}
-	if len(project.SkillPaths) > 0 {
-		base.SkillPaths = project.SkillPaths
+	if len(over.SkillPaths) > 0 {
+		m.SkillPaths = over.SkillPaths
 	}
-	if len(project.IgnorePatterns) > 0 {
-		base.IgnorePatterns = project.IgnorePatterns
+	if len(over.IgnorePatterns) > 0 {
+		m.IgnorePatterns = over.IgnorePatterns
 	}
-	base.Judge = MergeJudge(base.Judge, project.Judge)
-	return base, nil
+	m.Judge = MergeJudge(base.Judge, over.Judge)
+	return &m
 }
 
 // MigrateBluebearRules copies rules from .bluebear/skill_enforcement.json to

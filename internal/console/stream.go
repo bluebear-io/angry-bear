@@ -112,11 +112,11 @@ func (h *hub) loop() {
 }
 
 // wantedDirs are the directories whose contents the stream reports.
-func (h *hub) wantedDirs() []string {
+func (h *hub) wantedDirs(runs string) []string {
 	return []string{
 		filepath.Dir(h.s.eventsPath()),
 		h.s.project().StateDir,
-		h.s.runsDir(),
+		runs,
 	}
 }
 
@@ -128,11 +128,16 @@ func (h *hub) retarget() {
 	if info, err := os.Stat(h.s.eventsPath()); err == nil {
 		h.offsets[h.s.eventsPath()] = info.Size()
 	}
-	runs, err := os.ReadDir(h.s.runsDir())
+	runsDir, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+		return
+	}
+	runs, err := os.ReadDir(runsDir)
 	if err != nil && !isNotExist(err) {
 		slog.Error("listing runs", "error", err)
 	}
-	metas, err := judge.ListRuns(h.s.runsDir())
+	metas, err := judge.ListRuns(runsDir)
 	if err != nil {
 		slog.Error("listing runs", "error", err)
 	}
@@ -143,8 +148,8 @@ func (h *hub) retarget() {
 		if !e.IsDir() {
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(h.s.runsDir(), e.Name(), "events.jsonl")); err == nil {
-			h.offsets[filepath.Join(h.s.runsDir(), e.Name(), "events.jsonl")] = info.Size()
+		if info, err := os.Stat(filepath.Join(runsDir, e.Name(), "events.jsonl")); err == nil {
+			h.offsets[filepath.Join(runsDir, e.Name(), "events.jsonl")] = info.Size()
 		}
 	}
 	h.lastSkills = skillDTOs(h.s.project())
@@ -168,15 +173,20 @@ func nearestExisting(dir string) string {
 // syncWatches watches each wanted directory, or its nearest existing
 // ancestor until it appears, plus every run directory. Callers hold h.mu.
 func (h *hub) syncWatches() {
+	runsDir, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+		return
+	}
 	for range 16 {
 		want := map[string]bool{}
-		for _, d := range h.wantedDirs() {
+		for _, d := range h.wantedDirs(runsDir) {
 			want[nearestExisting(d)] = true
 		}
-		if ents, err := os.ReadDir(h.s.runsDir()); err == nil {
+		if ents, err := os.ReadDir(runsDir); err == nil {
 			for _, e := range ents {
 				if e.IsDir() {
-					want[filepath.Join(h.s.runsDir(), e.Name())] = true
+					want[filepath.Join(runsDir, e.Name())] = true
 				}
 			}
 		}
@@ -220,7 +230,12 @@ func (h *hub) handle(ev fsnotify.Event) {
 func (h *hub) scan() {
 	h.react(h.s.eventsPath())
 	h.skillsChanged()
-	ents, err := os.ReadDir(h.s.runsDir())
+	runsDir, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+		return
+	}
+	ents, err := os.ReadDir(runsDir)
 	if err != nil {
 		return
 	}
@@ -233,7 +248,11 @@ func (h *hub) scan() {
 
 // react handles a change to one path. Callers hold h.mu.
 func (h *hub) react(path string) {
-	runs := h.s.runsDir()
+	runs, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+		return
+	}
 	switch {
 	case path == h.s.eventsPath():
 		h.eventsChanged()
@@ -312,7 +331,12 @@ func (h *hub) skillsChanged() {
 }
 
 func (h *hub) runChanged(id string) {
-	dir := filepath.Join(h.s.runsDir(), id)
+	runsDir, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+		return
+	}
+	dir := filepath.Join(runsDir, id)
 	ours, known := h.knownRuns[id]
 	if !known {
 		// Until run.json is complete the run is not announced; the next write retries.

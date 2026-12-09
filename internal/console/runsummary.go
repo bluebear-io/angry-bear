@@ -55,7 +55,11 @@ func (s *Server) readRunDTO(id string) (runDTO, error) {
 // readRunDTOOf reads run id; key is its project key, resolved from the run's
 // top when empty.
 func (s *Server) readRunDTOOf(id, key string) (runDTO, error) {
-	meta, evs, err := judge.ReadRun(s.runsDir(), id)
+	dir, err := s.runsDir()
+	if err != nil {
+		return runDTO{}, err
+	}
+	meta, evs, err := judge.ReadRun(dir, id)
 	if err != nil {
 		return runDTO{}, err
 	}

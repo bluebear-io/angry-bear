@@ -172,7 +172,7 @@ func TestStreamResetsOffsetWhenLogShrinks(t *testing.T) {
 
 func TestStreamPushesRunEvents(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
-	runDir := filepath.Join(s.runsDir(), "r1")
+	runDir := filepath.Join(mustRunsDir(t, s), "r1")
 	appendTo(t, filepath.Join(runDir, "events.jsonl"), "")
 	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON(s, "r1"), 0o644); err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestStreamPushesRunEvents(t *testing.T) {
 
 func TestStreamAngerFollowsVerdict(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
-	runDir := filepath.Join(s.runsDir(), "r1")
+	runDir := filepath.Join(mustRunsDir(t, s), "r1")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -212,12 +212,12 @@ func TestStreamAngerFollowsVerdict(t *testing.T) {
 
 func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 	s, _, _ := newTestServer(t, nil)
-	if _, err := os.Stat(s.runsDir()); err == nil {
+	if _, err := os.Stat(mustRunsDir(t, s)); err == nil {
 		t.Fatal("runs dir should not exist yet")
 	}
 	c := connectStream(t, s)
 	c.expect(t, "snapshot")
-	runDir := filepath.Join(s.runsDir(), "r1")
+	runDir := filepath.Join(mustRunsDir(t, s), "r1")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func runJSON(s *Server, id string) []byte {
 
 func writeRunOf(t *testing.T, s *Server, id, top string) string {
 	t.Helper()
-	runDir := filepath.Join(s.runsDir(), id)
+	runDir := filepath.Join(mustRunsDir(t, s), id)
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -368,4 +368,13 @@ func TestStreamSkipsOtherProjectsRuns(t *testing.T) {
 	if re.RunID != "mine" {
 		t.Fatalf("run_event of %s, want mine", re.RunID)
 	}
+}
+
+func mustRunsDir(t *testing.T, s *Server) string {
+	t.Helper()
+	dir, err := s.runsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

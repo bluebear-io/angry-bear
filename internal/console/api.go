@@ -374,13 +374,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 
 // runsDir is where the judge records its runs. Its state dir is machine-wide,
 // shared by every repository.
-func (s *Server) runsDir() string {
+func (s *Server) runsDir() (string, error) {
 	cfg, err := engine.LoadGlobalDefaults()
 	if err != nil {
-		slog.Error("loading global config for the judge runs dir", "error", err)
-		cfg = &engine.GlobalConfig{}
+		return "", fmt.Errorf("loading global config: %w", err)
 	}
-	return filepath.Join(judge.Resolve(cfg.Judge, s.opts.Home, "", nil).StateDir, "runs")
+	return filepath.Join(judge.Resolve(cfg.Judge, s.opts.Home, "", nil).StateDir, "runs"), nil
 }
 
 // runList is the recorded runs that match f with their summary, newest
@@ -388,7 +387,11 @@ func (s *Server) runsDir() string {
 // matched by the project of their top. A run whose events cannot be read is
 // left out, as the anger score leaves it out.
 func (s *Server) runList(f filter) ([]runDTO, error) {
-	metas, err := judge.ListRuns(s.runsDir())
+	dir, err := s.runsDir()
+	if err != nil {
+		return nil, err
+	}
+	metas, err := judge.ListRuns(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +435,12 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid run id")
 		return
 	}
-	meta, evs, err := judge.ReadRun(s.runsDir(), id)
+	dir, err := s.runsDir()
+	if err != nil {
+		serverError(w, "resolving judge runs dir", err)
+		return
+	}
+	meta, evs, err := judge.ReadRun(dir, id)
 	if isNotExist(err) {
 		writeError(w, http.StatusNotFound, "no such run")
 		return
@@ -477,7 +485,10 @@ func (s *Server) computeAnger(f filter) (angerDTO, error) {
 			scored = append(scored, e)
 		}
 	}
-	runsDir := s.runsDir()
+	runsDir, err := s.runsDir()
+	if err != nil {
+		return angerDTO{}, err
+	}
 	runs, err := judge.ListRuns(runsDir)
 	if err != nil {
 		return angerDTO{}, fmt.Errorf("listing judge runs: %w", err)

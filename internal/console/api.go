@@ -20,6 +20,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/judge"
 	"github.com/bluebear-io/angry-bear/internal/project"
+	"github.com/bluebear-io/angry-bear/internal/scanner"
 	"github.com/bluebear-io/angry-bear/internal/state"
 	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
@@ -103,13 +104,12 @@ type projectSkillsDTO struct {
 	Skills  []skillDTO `json:"skills"`
 }
 
-// skillDTOs lists the project's skills with the agents that loaded each,
-// read fresh from the state directory. A non-empty agents set narrows
-// loaded_by to those agents.
-func skillDTOs(p *workspace.Project, agents map[string]bool) []skillDTO {
-	loaded := state.CollectLoadedSkills(p.StateDir)
-	out := make([]skillDTO, 0, len(p.Skills))
-	for _, sk := range p.Skills {
+// skillDTOs lists skills with the agents that loaded each, read fresh from
+// stateDir. A non-empty agents set narrows loaded_by to those agents.
+func skillDTOs(skills []scanner.Skill, stateDir string, agents map[string]bool) []skillDTO {
+	loaded := state.CollectLoadedSkills(stateDir)
+	out := make([]skillDTO, 0, len(skills))
+	for _, sk := range skills {
 		d := skillDTO{Name: sk.Name, Description: sk.Description, Source: sk.Source, Agent: sk.Agent, LoadedBy: []string{}}
 		if st := loaded[sk.Name]; st != nil {
 			for _, agent := range st.Agents {
@@ -123,6 +123,18 @@ func skillDTOs(p *workspace.Project, agents map[string]bool) []skillDTO {
 	return out
 }
 
+// projectSkills scans a checkout of project key under the settings the hooks
+// apply to it: the machine defaults merged with its repo config dir.
+func (s *Server) projectSkills(key, root string) ([]scanner.Skill, error) {
+	// A project without a remote has no repo config dir: "" merges nothing.
+	dir, _ := project.ConfigDir(s.opts.Home, key)
+	g, err := engine.LoadGlobalConfigFromDirWith(s.opts.Home, dir)
+	if err != nil {
+		return nil, fmt.Errorf("loading settings of %s: %w", key, err)
+	}
+	return workspace.Skills(root, g)
+}
+
 func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
 	f := parseSelection(r)
 	checkouts, err := s.selectedCheckouts(f)
@@ -132,12 +144,12 @@ func (s *Server) getSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]projectSkillsDTO, 0, len(checkouts))
 	for _, c := range checkouts {
-		p, err := workspace.Load(c.root)
+		skills, err := s.projectSkills(c.key, c.root)
 		if err != nil {
-			serverError(w, "loading project "+c.key, err)
+			serverError(w, "loading skills of "+c.key, err)
 			return
 		}
-		out = append(out, projectSkillsDTO{Project: c.key, Name: c.name, Skills: skillDTOs(p, f.agents)})
+		out = append(out, projectSkillsDTO{Project: c.key, Name: c.name, Skills: skillDTOs(skills, engine.ResolveStateDir(c.root), f.agents)})
 	}
 	writeData(w, out)
 }
@@ -490,8 +502,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if level == levelGlobal {
-		body.SkippedProjects = machine.SkippedProjects
-		if err := writeConfigFile(engine.GlobalConfigPath(s.opts.Home), &body); err != nil {
+		m, err := configMap(&body)
+		if err != nil {
+			serverError(w, "saving settings", err)
+			return
+		}
+		if err := writeSettings(engine.GlobalConfigPath(s.opts.Home), m); err != nil {
 			serverError(w, "saving settings", err)
 			return
 		}
@@ -501,7 +517,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, status, msg)
 			return
 		}
-		if err := writeConfigFile(filepath.Join(dir, "config.json"), over); err != nil {
+		if err := writeSettings(filepath.Join(dir, "config.json"), over); err != nil {
 			serverError(w, "saving settings", err)
 			return
 		}
@@ -583,18 +599,29 @@ func projectOverrides(machine, desired *engine.GlobalConfig) (map[string]any, in
 	return over, 0, ""
 }
 
-func writeConfigFile(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encoding settings: %w", err)
+// settingsKeys is every key of engine.GlobalConfig a settings save owns; the
+// skip list is owned by PUT /api/projects/skip.
+func settingsKeys() []string {
+	t := reflect.TypeFor[engine.GlobalConfig]()
+	var out []string
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "skipped_projects" {
+			out = append(out, name)
+		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	return nil
+	return out
+}
+
+// writeSettings replaces the settings keys of the config file at path with
+// values, keeping the skip list and any key this version does not know.
+func writeSettings(path string, values map[string]any) error {
+	return engine.UpdateConfigFile(path, func(cfg map[string]any) {
+		for _, k := range settingsKeys() {
+			delete(cfg, k)
+		}
+		maps.Copy(cfg, values)
+	})
 }
 
 // runsDir is where the judge records its runs. Its state dir is machine-wide,

@@ -566,7 +566,13 @@ func IsSkipped(g *GlobalConfig, key string) bool {
 // (a missing file is empty) and writes the result back, keeping every key
 // edit does not touch.
 func UpdateGlobalFile(home string, edit func(map[string]any)) error {
-	path := GlobalConfigPath(home)
+	return UpdateConfigFile(GlobalConfigPath(home), edit)
+}
+
+// UpdateConfigFile applies edit to the keys of the JSON object at path (a
+// missing file is empty) and replaces the file atomically, so a hook never
+// reads a half-written config.
+func UpdateConfigFile(path string, edit func(map[string]any)) error {
 	cfg := map[string]any{}
 	data, err := os.ReadFile(path)
 	if err == nil {
@@ -579,13 +585,32 @@ func UpdateGlobalFile(home string, edit func(map[string]any)) error {
 	edit(cfg)
 	out, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encoding config: %w", err)
+		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
 	}
-	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
+	// The temp file lives in dir so the rename stays on one filesystem.
+	tmp, err := os.CreateTemp(dir, "config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("creating temp file in %s: %w", dir, err)
+	}
+	_, err = tmp.Write(append(out, '\n'))
+	closeErr := tmp.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o644)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("writing %s: %w", tmp.Name(), err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("replacing %s: %w", path, err)
 	}
 	return nil
 }

@@ -2,12 +2,12 @@ package console
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/project"
-	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 const liveWindow = 15 * time.Minute
@@ -45,8 +45,14 @@ func (s *Server) projectDTOs() ([]detectedProjectDTO, error) {
 				d.LastHookAt = at
 			}
 		}
-		if root, ok := project.ExistingRoot(p); ok {
-			d.SkillCount = workspace.CountSkills(root)
+		root, ok := project.ExistingRoot(p)
+		if ok {
+			// One broken project config must not hide every project.
+			skills, err := s.projectSkills(p.Key, root)
+			if err != nil {
+				slog.Error("counting skills", "project", p.Key, "error", err)
+			}
+			d.SkillCount = len(skills)
 		}
 		out = append(out, d)
 	}
@@ -98,22 +104,7 @@ func (s *Server) putSkip(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "listing projects", err)
 		return
 	}
-	s.invalidateProjects()
 	writeData(w, dtos)
-}
-
-// invalidateProjects tells open streams to refetch projects; the skip list
-// lives in config.json, which the stream does not watch.
-func (s *Server) invalidateProjects() {
-	s.hubMu.Lock()
-	h := s.hub
-	s.hubMu.Unlock()
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.send("projects", struct{}{})
 }
 
 type agentDTO struct {

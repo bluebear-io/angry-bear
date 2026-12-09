@@ -809,6 +809,62 @@ func TestSkillsGroupedByProject(t *testing.T) {
 	}
 }
 
+func TestSkillsFollowProjectSettings(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	root := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
+	if err := project.Record(home, project.KeyOf(root), root, "claude", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, root, "default-place")
+	for _, name := range []string{"custom-a", "custom-b"} {
+		dir := filepath.Join(root, "custom", "skills", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: d\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := "?project=acme%2Fwidgets"
+	g := getSettings(t, s, q).Data.Settings
+	g.SkillPaths = []string{"custom/skills"}
+	if rec := putSettings(t, s, q, g); rec.Code != http.StatusOK {
+		t.Fatalf("PUT settings = %d: %s", rec.Code, rec.Body)
+	}
+
+	rec := do(t, s, "GET", "/api/skills"+q, "", nil)
+	var skills struct {
+		Data []skillsGroup `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &skills); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	var names []string
+	for _, grp := range skills.Data {
+		for _, sk := range grp.Skills {
+			names = append(names, sk.Name)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"custom-a", "custom-b"}) {
+		t.Errorf("got skills %v, want [custom-a custom-b]", names)
+	}
+
+	rec = do(t, s, "GET", "/api/projects", "", nil)
+	var projects struct {
+		Data []struct {
+			Key        string `json:"key"`
+			SkillCount int    `json:"skill_count"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &projects); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	if len(projects.Data) != 1 || projects.Data[0].SkillCount != 2 {
+		t.Errorf("got projects %+v, want acme/widgets with 2 skills", projects.Data)
+	}
+}
+
 type settingsResponse struct {
 	Data struct {
 		Settings      engine.GlobalConfig `json:"settings"`
@@ -916,6 +972,37 @@ func TestSettingsLevels(t *testing.T) {
 	}
 	if rec := do(t, s, "GET", "/api/settings?project=acme%2Fnope", "", nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown project: got %d, want 400", rec.Code)
+	}
+}
+
+func TestSettingsSaveKeepsKeysItDoesNotKnow(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	repoDir := recordSlugRepo(t, home)
+	machinePath := engine.GlobalConfigPath(home)
+	repoPath := filepath.Join(repoDir, "config.json")
+	appendTo(t, machinePath, `{"future_key":"kept","default_agent":"*"}`)
+	appendTo(t, repoPath, `{"future_key":"kept too"}`)
+
+	for _, q := range []string{"", "?project=acme%2Fwidgets"} {
+		edited := getSettings(t, s, q).Data.Settings
+		edited.DefaultAgent = "codex"
+		edited.SkippedProjects = nil
+		if rec := putSettings(t, s, q, edited); rec.Code != http.StatusOK {
+			t.Fatalf("PUT settings%s = %d: %s", q, rec.Code, rec.Body)
+		}
+	}
+	for path, want := range map[string]string{machinePath: "kept", repoPath: "kept too"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var onDisk map[string]any
+		if err := json.Unmarshal(data, &onDisk); err != nil {
+			t.Fatal(err)
+		}
+		if onDisk["future_key"] != want {
+			t.Errorf("%s got %s, want future_key %q kept", path, data, want)
+		}
 	}
 }
 

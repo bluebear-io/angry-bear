@@ -233,6 +233,57 @@ func TestStreamWatchesStateDirCreatedLater(t *testing.T) {
 	c.expect(t, "run_event")
 }
 
+func TestStreamFollowsTheJudgeStateDir(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	stateDir := filepath.Join(t.TempDir(), "judge-state")
+	oldRun := filepath.Join(stateDir, "runs", "old")
+	if err := os.MkdirAll(oldRun, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldRun, "run.json"), runJSON("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := connectStream(t, s)
+	c.expect(t, "snapshot")
+
+	err := engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+		cfg["judge"] = map[string]any{"state_dir": stateDir}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.expect(t, "projects")
+
+	runDir := filepath.Join(stateDir, "runs", "r1")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "run.json"), runJSON("r1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var meta struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(c.expect(t, "run"), &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.ID != "r1" {
+		t.Fatalf("got run %q, want r1: runs already in the new state dir are not new", meta.ID)
+	}
+}
+
+func TestStreamSendsProjectsOnSkip(t *testing.T) {
+	s, home := newTestServer(t, nil)
+	_, key := recordRepo(t, home)
+	c := connectStream(t, s)
+	c.expect(t, "snapshot")
+	rec := do(t, s, "PUT", "/api/projects/skip", `{"key":`+jsonString(key)+`,"skipped":true}`, authed)
+	if rec.Code != 200 {
+		t.Fatalf("PUT skip = %d: %s", rec.Code, rec.Body)
+	}
+	c.expect(t, "projects")
+}
+
 func TestStreamSendsProjectsOnRecord(t *testing.T) {
 	s, home := newTestServer(t, nil)
 	existing := t.TempDir()

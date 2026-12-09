@@ -59,6 +59,15 @@ func CountSkills(projectPath string) int {
 	return len(skills)
 }
 
+// Skills scans the skills a checkout exposes under the settings g.
+func Skills(root string, g *engine.GlobalConfig) ([]scanner.Skill, error) {
+	skills, err := scanner.ScanSkills(skillPaths(g, root))
+	if err != nil {
+		return nil, fmt.Errorf("scanning skills of %s: %w", root, err)
+	}
+	return skills, nil
+}
+
 // Load reads a project's rules, global settings, skills and loaded-skill state.
 func Load(root string) (*Project, error) {
 	var repoConfigDir string

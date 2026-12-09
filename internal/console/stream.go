@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/judge"
 	"github.com/bluebear-io/angry-bear/internal/project"
@@ -42,6 +43,8 @@ type hub struct {
 	offsets      map[string]int64  // bytes already delivered; a missing file starts at 0
 	runKeys      map[string]string // run id -> project key, once its run.json is read
 	projectFiles map[string]string // project.json path -> last content seen
+	config       string            // the machine config.json as last seen
+	runsDir      string            // the judge runs dir config last resolved to
 }
 
 // message formats one SSE message.
@@ -121,13 +124,54 @@ func (h *hub) start() {
 		h.offsets[h.s.eventsPath()] = info.Size()
 	}
 	h.projectFiles = h.readProjectFiles()
+	h.config = h.readConfig()
 	runsDir, err := h.s.runsDir()
 	if err != nil {
 		slog.Error("resolving judge runs dir", "error", err)
 	} else {
+		h.runsDir = runsDir
 		h.recordRuns(runsDir)
 	}
 	h.syncWatches()
+}
+
+func (h *hub) configPath() string {
+	return engine.GlobalConfigPath(h.s.opts.Home)
+}
+
+// readConfig is the machine config.json, empty when it does not exist; an
+// unreadable file keeps the last content seen.
+func (h *hub) readConfig() string {
+	data, err := os.ReadFile(h.configPath())
+	if isNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		slog.Error("reading machine config", "path", h.configPath(), "error", err)
+		return h.config
+	}
+	return string(data)
+}
+
+// configChanged follows an edit of the machine config.json: the judge's state
+// dir may have moved, and the skip list and settings change what every view
+// shows. Runs already in a new state dir are not announced as new. Callers
+// hold h.mu.
+func (h *hub) configChanged() {
+	cur := h.readConfig()
+	if cur == h.config {
+		return
+	}
+	h.config = cur
+	runsDir, err := h.s.runsDir()
+	if err != nil {
+		slog.Error("resolving judge runs dir", "error", err)
+	} else if runsDir != h.runsDir {
+		h.runsDir = runsDir
+		h.recordRuns(runsDir)
+	}
+	h.syncWatches()
+	h.send("projects", struct{}{})
 }
 
 // recordRuns marks every complete run on disk as announced and every run's
@@ -239,8 +283,10 @@ func (h *hub) handle(ev fsnotify.Event) {
 }
 
 // scan reads everything that changed without a notification reaching us:
-// the event log, the project registry and new runs. Callers hold h.mu.
+// the machine config, the event log, the project registry and new runs.
+// Callers hold h.mu.
 func (h *hub) scan() {
+	h.configChanged()
 	h.eventsChanged()
 	h.projectsChanged()
 	runsDir, err := h.s.runsDir()
@@ -263,6 +309,8 @@ func (h *hub) react(path string) {
 	switch {
 	case path == h.s.eventsPath():
 		h.eventsChanged()
+	case path == h.configPath():
+		h.configChanged()
 	case filepath.Dir(filepath.Dir(path)) == h.reposDir():
 		if filepath.Base(path) == project.FileName {
 			h.projectsChanged()

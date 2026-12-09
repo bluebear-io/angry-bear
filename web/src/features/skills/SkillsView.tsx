@@ -26,7 +26,7 @@ export const SkillsView = ({ rows, onOpen }: SkillsViewProps) => (
         <DataTableView
           columns={SKILL_COLUMNS}
           rows={items}
-          getRowKey={(row) => `${row.projectLabel}/${row.name}`}
+          getRowKey={(row) => row.key}
           onRowClick={onOpen}
         />
       )}

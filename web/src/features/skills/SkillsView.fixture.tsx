@@ -5,6 +5,7 @@ import type { SkillRow } from './types'
 
 const rows: SkillRow[] = [
   {
+    key: 'github.com/bluebear-io/angry-bear/go-coding-standards',
     name: 'go-coding-standards',
     description: 'Go coding standards for BlueDen repositories.',
     project: 'github.com/bluebear-io/angry-bear',
@@ -13,6 +14,7 @@ const rows: SkillRow[] = [
     loadedBy: ['claude'],
   },
   {
+    key: 'global/a-skill-with-an-extremely-long-name-that-has-to-be-clipped-to-fit',
     name: 'a-skill-with-an-extremely-long-name-that-has-to-be-clipped-to-fit',
     description: 'A user-level skill every project lists.',
     project: 'github.com/bluebear-io/angry-bear',
@@ -21,6 +23,7 @@ const rows: SkillRow[] = [
     loadedBy: [],
   },
   {
+    key: 'github.com/bluebear-io/handler/handler-standards',
     name: 'handler-standards',
     description: 'Handler rules.',
     project: 'github.com/bluebear-io/handler',

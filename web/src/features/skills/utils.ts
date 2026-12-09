@@ -19,6 +19,7 @@ export const buildSkillRows = (groups: SkillGroup[]): SkillRow[] => {
         continue
       }
       const row: SkillRow = {
+        key: `${isGlobal ? GLOBAL_PROJECT : group.project}/${skill.name}`,
         name: skill.name,
         description: skill.description,
         project: group.project,

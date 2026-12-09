@@ -1,4 +1,6 @@
 export type SkillRow = {
+  // Unique per row: the project key and the name, 'global' for a user-level skill.
+  key: string
   name: string
   description: string
   // A project key whose skill scan lists the skill: the skill page reads it there.

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import type { JsonBodyType } from 'msw'
 import { Provider } from 'react-redux'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -63,18 +64,20 @@ type Endpoint =
   | 'projects'
   | 'agents'
   | 'skills'
-  | 'rules'
+  | 'checks'
+  | 'context'
   | 'settings'
   | 'events'
   | 'runs'
   | 'anger'
   | 'run'
 
-const RESPONSES: Record<Endpoint, [string, unknown]> = {
+const RESPONSES: Record<Endpoint, [string, JsonBodyType]> = {
   projects: ['/api/projects', []],
   agents: ['/api/agents', []],
   skills: ['/api/skills', []],
-  rules: ['/api/rules', []],
+  checks: ['/api/projects/k1/checks', { machine_available: true, skills: [] }],
+  context: ['/api/projects/k1/context', { always: [], picked: [] }],
   settings: ['/api/settings', settings],
   events: ['/api/events', []],
   runs: ['/api/judge/runs', []],
@@ -92,7 +95,8 @@ const countCalls = () => {
     ...Object.entries(RESPONSES).map(([name, [path, data]]) =>
       http.get(path, () => {
         calls[name as Endpoint] += 1
-        return HttpResponse.json({ data })
+        // The project routes answer with the shape itself, not wrapped in data.
+        return HttpResponse.json(path.startsWith('/api/projects/') ? data : { data })
       })
     )
   )
@@ -118,7 +122,8 @@ const loadAll = async (store: ReturnType<typeof makeStore>, calls: Record<Endpoi
     store.dispatch(endpoints.getProjects.initiate())
     store.dispatch(endpoints.getAgents.initiate())
     store.dispatch(endpoints.getSkills.initiate(ALL))
-    store.dispatch(endpoints.getRules.initiate({ projects: [] }))
+    store.dispatch(endpoints.getProjectChecks.initiate('k1'))
+    store.dispatch(endpoints.getProjectContext.initiate('k1'))
     store.dispatch(endpoints.getSettings.initiate({ projects: [] }))
     store.dispatch(endpoints.getEvents.initiate(ALL))
     store.dispatch(endpoints.getJudgeRuns.initiate(ALL))
@@ -173,9 +178,10 @@ describe('useLiveStream', () => {
       expect(refetched(calls)).toEqual([
         'agents',
         'anger',
+        'checks',
+        'context',
         'events',
         'projects',
-        'rules',
         'runs',
         'settings',
         'skills',

@@ -13,8 +13,8 @@ describe('withFilter', () => {
   })
 
   it('encodes keys that hold slashes and spaces', () => {
-    expect(withFilter('/rules', { projects: ['github.com/acme/a b'] })).toBe(
-      '/rules?project=github.com%2Facme%2Fa+b'
+    expect(withFilter('/settings', { projects: ['github.com/acme/a b'] })).toBe(
+      '/settings?project=github.com%2Facme%2Fa+b'
     )
   })
 })

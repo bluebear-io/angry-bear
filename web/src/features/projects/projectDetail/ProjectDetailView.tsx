@@ -11,6 +11,7 @@ import { CheckFormView } from './components/CheckFormView'
 import { ChecksSectionView } from './components/ChecksSectionView'
 import { ContextFormView } from './components/ContextFormView'
 import { ContextSectionView } from './components/ContextSectionView'
+import { DESTINATION_SHORT } from './consts'
 import type { CheckSkill, ProjectContext } from '@api/apiTypes'
 import type { QueryState } from '@shared/utils/queryState'
 import type { CheckDraft, CheckRef, EditorState, ProjectSummary } from './types'
@@ -120,7 +121,7 @@ export const ProjectDetailView = ({
       </QueryStateView>
       {deletion && (
         <ConfirmBarView
-          message={`Stop ${deletion.skill} checking ${deletion.pattern} (saved in ${deletion.destination})?`}
+          message={`Stop ${deletion.skill} checking ${deletion.pattern} (saved in ${DESTINATION_SHORT[deletion.destination]})?`}
           confirmLabel="Remove check"
           onConfirm={onDeleteConfirm}
           onCancel={onDeleteCancel}

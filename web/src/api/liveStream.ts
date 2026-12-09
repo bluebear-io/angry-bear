@@ -66,29 +66,32 @@ const applyMessage = <N extends StreamMessageName>(
           'Projects',
           'Agents',
           'Skills',
-          'Rules',
           'Settings',
           'Events',
           'Runs',
           'RunDetail',
           'Anger',
+          'ProjectChecks',
+          'ProjectContext',
         ])
       )
       return
     }
     // Sent when a project is recorded or the machine config changes (a skip,
-    // settings, the judge's state dir): any filtered view may differ.
+    // settings, the judge's state dir, context picks, a CLI add or rm): any
+    // filtered view and any open project page may differ.
     case 'projects': {
       dispatch(
         util.invalidateTags([
           'Projects',
           'Agents',
           'Skills',
-          'Rules',
           'Settings',
           'Events',
           'Runs',
           'Anger',
+          'ProjectChecks',
+          'ProjectContext',
         ])
       )
       return

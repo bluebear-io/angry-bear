@@ -208,6 +208,27 @@ describe('ProjectDetailController', () => {
     )
   })
 
+  it('asks before removing a check saved on this machine, in plain words', async () => {
+    serveProject()
+    server.use(
+      http.get(`${BASE}/checks`, () =>
+        HttpResponse.json({
+          ...checks,
+          skills: [
+            { ...checks.skills[0], checks: [{ pattern: '**/*.go', destination: 'machine' }] },
+          ],
+        })
+      )
+    )
+    renderPage()
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Remove check **/*.go of errors-wrapped' })
+    )
+
+    expect(screen.getByText(/saved in this machine/)).toBeInTheDocument()
+  })
+
   it('shows the root judge context files and which are missing', async () => {
     serveProject()
     renderPage()

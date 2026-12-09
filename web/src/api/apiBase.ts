@@ -3,7 +3,6 @@ import { baseQuery } from '@api/baseQuery'
 import { withFilter } from '@api/utils/filterParams'
 import { snakeizeKeys } from '@api/utils/keys'
 import type {
-  AddRuleArg,
   AgentHealth,
   Anger,
   ApiResponse,
@@ -11,7 +10,6 @@ import type {
   CheckerReview,
   CheckerReviewArg,
   DeleteCheckArg,
-  DeleteRuleArg,
   DetectedProject,
   FilterArg,
   ProjectChecks,
@@ -19,7 +17,6 @@ import type {
   ProjectTree,
   ProjectTreeArg,
   ProjectsArg,
-  RuleGroup,
   Run,
   RunListItem,
   SaveCheckArg,
@@ -29,7 +26,6 @@ import type {
   SkillContent,
   SkillContentArg,
   SkillGroup,
-  UpdateRuleArg,
   UpdateSettingsArg,
 } from '@api/apiTypes'
 
@@ -88,30 +84,6 @@ export const apiBase = createApi({
         url: `/skills/${encodeURIComponent(name)}/content`,
         params: { project },
       }),
-    }),
-    getRules: build.query<RuleGroup[], ProjectsArg>({
-      query: (filter) => withFilter('/rules', filter),
-      transformResponse: (response: ApiResponse<RuleGroup[]>) => response.data,
-    }),
-    addRule: build.mutation<RuleGroup, AddRuleArg>({
-      query: (body) => ({ url: '/rules', method: 'POST', body }),
-      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
-    }),
-    updateRule: build.mutation<RuleGroup, UpdateRuleArg>({
-      query: ({ project, index, ...body }) => ({
-        url: withFilter(`/rules/${index}`, { projects: [project] }),
-        method: 'PUT',
-        body,
-      }),
-      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
-    }),
-    deleteRule: build.mutation<RuleGroup, DeleteRuleArg>({
-      query: ({ project, index, destination }) => ({
-        url: withFilter(`/rules/${index}`, { projects: [project] }),
-        method: 'DELETE',
-        body: { destination },
-      }),
-      transformResponse: (response: ApiResponse<RuleGroup>) => response.data,
     }),
     getEvents: build.query<AngerEvent[], FilterArg>({
       query: (filter) => withFilter('/events', filter),

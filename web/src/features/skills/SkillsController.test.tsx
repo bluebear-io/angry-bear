@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { Provider } from 'react-redux'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { makeStore } from '@store/store'
 import { setProjects } from '@store/filters/filtersSlice'
 import { FixtureRouter } from '@test/fixtureRouter'
@@ -80,6 +80,29 @@ describe('SkillsController', () => {
       'href',
       '/skills/go?project=k1'
     )
+  })
+
+  it('keeps the rows of two projects with the same name apart', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    server.use(
+      http.get('/api/projects', () =>
+        HttpResponse.json({ data: [rawProject('k1', 'acme'), rawProject('k3', 'acme')] })
+      ),
+      http.get('/api/skills', () =>
+        HttpResponse.json({
+          data: [
+            { project: 'k1', name: 'acme', skills: [rawSkill('go', 'k1', ['a/**'])] },
+            { project: 'k3', name: 'acme', skills: [rawSkill('go', 'k3', ['b/**'])] },
+          ],
+        })
+      )
+    )
+    renderSkills()
+
+    expect(await screen.findAllByRole('link', { name: 'go' })).toHaveLength(2)
+    const duplicateKey = error.mock.calls.some((call) => String(call[0]).includes('same key'))
+    error.mockRestore()
+    expect(duplicateKey).toBe(false)
   })
 
   it('asks for the skills of the projects the global filter selects', async () => {

@@ -46,20 +46,6 @@ type RawSkillContent = { name: string; description: string; project: string; mar
 
 type RawSkillGroup = { project: string; name: string; skills: RawSkill[] }
 
-type RawRuleFields = {
-  tool: string
-  path: string
-  command?: string
-  skill: string
-  agent: string
-}
-
-// The server reports where each rule lives; a value outside RuleDestination is
-// a server bug the UI shows rather than guesses around.
-type RawRule = RawRuleFields & { index: number; source: RuleDestination }
-
-type RawRuleGroup = { project: string; rules: RawRule[] }
-
 type RawEvent = {
   at?: string
   time: string
@@ -316,9 +302,6 @@ export type AgentHealth = DeepCamelCase<RawAgentHealth>
 export type Skill = DeepCamelCase<RawSkill>
 export type SkillGroup = DeepCamelCase<RawSkillGroup>
 export type SkillContent = DeepCamelCase<RawSkillContent>
-export type Rule = DeepCamelCase<RawRule>
-export type RuleGroup = DeepCamelCase<RawRuleGroup>
-export type RuleFields = DeepCamelCase<RawRuleFields>
 export type AngerEvent = DeepCamelCase<RawEvent>
 export type Settings = DeepCamelCase<RawSettings>
 export type SettingsResponse = DeepCamelCase<RawSettingsResponse>
@@ -361,9 +344,6 @@ export type StreamMessages = {
 export type StreamMessageName = keyof StreamMessages
 
 export type SetProjectSkippedArg = { key: string; skipped: boolean }
-export type AddRuleArg = { project: string; rule: RuleFields; destination: RuleDestination }
-export type UpdateRuleArg = AddRuleArg & { index: number }
-export type DeleteRuleArg = { project: string; index: number; destination: RuleDestination }
 export type UpdateSettingsArg = ProjectsArg & { settings: Settings }
 export type ProjectTreeArg = { key: string; dir: string }
 export type SetProjectContextArg = { key: string; picked: string[] }

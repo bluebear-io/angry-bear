@@ -1210,7 +1210,8 @@ const demoKey = "acme/widgets"
 func demoRepo(t *testing.T, home string) string {
 	t.Helper()
 	root := gitRepoWithRemote(t, "git@github.com:acme/widgets.git")
-	if err := project.Record(home, demoKey, root, "claude", time.Now()); err != nil {
+	err := project.Record(home, demoKey, root, "claude", time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -1223,10 +1224,12 @@ func projectURL(key, suffix string) string {
 func writeRepoFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	p := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	err := os.MkdirAll(filepath.Dir(p), 0o755)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+	err = os.WriteFile(p, []byte(content), 0o644)
+	if err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1254,7 +1257,8 @@ func TestProjectTreeListsOneLevel(t *testing.T) {
 			t.Fatalf("GET tree%s = %d: %s", query, rec.Code, rec.Body)
 		}
 		var got tree
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		err := json.Unmarshal(rec.Body.Bytes(), &got)
+		if err != nil {
 			t.Fatal(err)
 		}
 		return got
@@ -1266,14 +1270,17 @@ func TestProjectTreeListsOneLevel(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := describe(get("")), []string{"docs|true", "README.md|false"}; !slices.Equal(got, want) {
+	got, want := describe(get("")), []string{"docs|true", "README.md|false"}
+	if !slices.Equal(got, want) {
 		t.Fatalf("root = %v, want %v", got, want)
 	}
 	docs := get("?dir=docs")
-	if got, want := describe(docs), []string{"docs/deep|true", "docs/a.md|false"}; !slices.Equal(got, want) || docs.Dir != "docs" {
+	got, want = describe(docs), []string{"docs/deep|true", "docs/a.md|false"}
+	if !slices.Equal(got, want) || docs.Dir != "docs" {
 		t.Fatalf("docs = %v (dir %q), want %v", got, docs.Dir, want)
 	}
-	if rec := do(t, s, "GET", projectURL(demoKey, "tree")+"?dir=../", "", nil); rec.Code != http.StatusBadRequest {
+	rec := do(t, s, "GET", projectURL(demoKey, "tree")+"?dir=../", "", nil)
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("dir=../ = %d, want 400", rec.Code)
 	}
 }
@@ -1295,7 +1302,8 @@ func decodeContext(t *testing.T, rec *httptest.ResponseRecorder) contextBody {
 		t.Fatalf("context = %d: %s", rec.Code, rec.Body)
 	}
 	var got contextBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+	err := json.Unmarshal(rec.Body.Bytes(), &got)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return got
@@ -1322,13 +1330,16 @@ func TestProjectContextRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if picks := engine.ContextPicks(g, demoKey); !slices.Equal(picks, []string{"docs/style.md"}) {
+	picks := engine.ContextPicks(g, demoKey)
+	if !slices.Equal(picks, []string{"docs/style.md"}) {
 		t.Fatalf("stored picks = %v", picks)
 	}
-	if err := os.Remove(filepath.Join(root, "docs", "style.md")); err != nil {
+	err = os.Remove(filepath.Join(root, "docs", "style.md"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got = decodeContext(t, do(t, s, "GET", u, "", nil)); got.Picked[0].Present {
+	got = decodeContext(t, do(t, s, "GET", u, "", nil))
+	if got.Picked[0].Present {
 		t.Fatalf("removed file still present: %+v", got)
 	}
 }
@@ -1338,10 +1349,12 @@ func TestProjectContextRejectsBadPicks(t *testing.T) {
 	root := demoRepo(t, home)
 	writeRepoFile(t, root, "docs/ok.md", "x")
 	outside := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+	err := os.WriteFile(outside, []byte("x"), 0o644)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, "link.md")); err != nil {
+	err = os.Symlink(outside, filepath.Join(root, "link.md"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	u := projectURL(demoKey, "context")
@@ -1351,7 +1364,8 @@ func TestProjectContextRejectsBadPicks(t *testing.T) {
 			t.Errorf("pick %q = %d, want 400: %s", pick, rec.Code, rec.Body)
 		}
 	}
-	if got := decodeContext(t, do(t, s, "GET", u, "", nil)); len(got.Picked) != 0 {
+	got := decodeContext(t, do(t, s, "GET", u, "", nil))
+	if len(got.Picked) != 0 {
 		t.Fatalf("a rejected pick was stored: %+v", got)
 	}
 }
@@ -1374,7 +1388,8 @@ func decodeChecks(t *testing.T, rec *httptest.ResponseRecorder) checksBody {
 		t.Fatalf("checks = %d: %s", rec.Code, rec.Body)
 	}
 	var got checksBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+	err := json.Unmarshal(rec.Body.Bytes(), &got)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return got
@@ -1390,7 +1405,8 @@ func readRulesFile(t *testing.T, path string) []engine.Rule {
 		t.Fatal(err)
 	}
 	var cfg engine.Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	err = json.Unmarshal(data, &cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return cfg.Tools
@@ -1457,16 +1473,19 @@ func TestProjectChecksAddEditDelete(t *testing.T) {
 	// Delete removes only that check.
 	rec = do(t, s, "DELETE", u, `{"skill":"go-standards","pattern":"**/*.go","destination":"machine"}`, authed)
 	got = decodeChecks(t, rec)
-	if n := len(readRulesFile(t, machineFile)); n != 0 {
+	n := len(readRulesFile(t, machineFile))
+	if n != 0 {
 		t.Fatalf("machine file still has %d rules", n)
 	}
 	if !slices.Contains(readRulesFile(t, repoFile), other) {
 		t.Fatalf("delete touched the repo file: %+v", readRulesFile(t, repoFile))
 	}
-	if rec = do(t, s, "DELETE", u, `{"skill":"go-standards","pattern":"**/*.go","destination":"machine"}`, authed); rec.Code != http.StatusNotFound {
+	rec = do(t, s, "DELETE", u, `{"skill":"go-standards","pattern":"**/*.go","destination":"machine"}`, authed)
+	if rec.Code != http.StatusNotFound {
 		t.Fatalf("deleting a missing check = %d, want 404", rec.Code)
 	}
-	if rec = do(t, s, "PUT", u, `{"skill":"x","pattern":"","destination":"repo"}`, authed); rec.Code != http.StatusBadRequest {
+	rec = do(t, s, "PUT", u, `{"skill":"x","pattern":"","destination":"repo"}`, authed)
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty pattern = %d, want 400", rec.Code)
 	}
 }
@@ -1478,7 +1497,8 @@ func TestProjectChecksMarkGlobalSkills(t *testing.T) {
 	writeSkill(t, home, "user-skill")
 	g := getSettings(t, s, "?project=acme%2Fwidgets").Data.Settings
 	g.SkillPaths = append(g.SkillPaths, filepath.Join(home, ".claude", "skills"))
-	if rec := putSettings(t, s, "?project=acme%2Fwidgets", g); rec.Code != http.StatusOK {
+	rec := putSettings(t, s, "?project=acme%2Fwidgets", g)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT settings = %d: %s", rec.Code, rec.Body)
 	}
 	got := decodeChecks(t, do(t, s, "GET", projectURL(demoKey, "checks"), "", nil))

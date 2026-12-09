@@ -299,7 +299,8 @@ func (s *Server) checksDTO(root, key string) (checksDTO, error) {
 	index := map[string]int{}
 	for _, sk := range skills {
 		global := !inside(realRoot, sk.Source)
-		if i, ok := index[sk.Name]; ok {
+		i, ok := index[sk.Name]
+		if ok {
 			out.Skills[i].Global = out.Skills[i].Global && global
 			continue
 		}
@@ -424,7 +425,8 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.changeChecks(w, r.PathValue("key"), func(p *workspace.Project) (int, string, error) {
-		if msg := destinationProblem(p, body.Destination); msg != "" {
+		msg := destinationProblem(p, body.Destination)
+		if msg != "" {
 			return http.StatusBadRequest, msg, nil
 		}
 		target, err := readDestination(p, body.Destination)
@@ -434,7 +436,8 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 		if body.Replace == nil {
 			return 0, "", s.writeDestination(p, body.Destination, withCheck(target, body.Skill, body.Pattern))
 		}
-		if msg := destinationProblem(p, body.Replace.Destination); msg != "" {
+		msg = destinationProblem(p, body.Replace.Destination)
+		if msg != "" {
 			return http.StatusBadRequest, msg, nil
 		}
 		if body.Replace.Destination == body.Destination {
@@ -466,7 +469,8 @@ func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.changeChecks(w, r.PathValue("key"), func(p *workspace.Project) (int, string, error) {
-		if msg := destinationProblem(p, body.Destination); msg != "" {
+		msg := destinationProblem(p, body.Destination)
+		if msg != "" {
 			return http.StatusBadRequest, msg, nil
 		}
 		rules, err := readDestination(p, body.Destination)

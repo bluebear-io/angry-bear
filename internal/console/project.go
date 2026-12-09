@@ -1,0 +1,482 @@
+package console
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/workspace"
+)
+
+// The project routes carry the project key as one URL-escaped path segment:
+// a key such as "acme/widgets" travels as "acme%2Fwidgets".
+
+type treeEntryDTO struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  bool   `json:"dir"`
+}
+
+type treeDTO struct {
+	Dir     string         `json:"dir"`
+	Entries []treeEntryDTO `json:"entries"`
+}
+
+// repoFiles lists the tracked and untracked-but-not-ignored files of root.
+func repoFiles(root string) ([]string, error) {
+	cmd := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files in %s: %w: %s", root, err, strings.TrimSpace(stderr.String()))
+	}
+	var files []string
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
+// treeLevel is the entries directly inside dir ("" is the root): folders
+// first, then files, each by name.
+func treeLevel(files []string, dir string) []treeEntryDTO {
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	seen := map[string]bool{}
+	var entries []treeEntryDTO
+	for _, f := range files {
+		rest, ok := strings.CutPrefix(f, prefix)
+		if !ok {
+			continue
+		}
+		name, _, nested := strings.Cut(rest, "/")
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		entries = append(entries, treeEntryDTO{Name: name, Path: prefix + name, Dir: nested})
+	}
+	slices.SortFunc(entries, func(a, b treeEntryDTO) int {
+		if a.Dir != b.Dir {
+			if a.Dir {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return nonNil(entries)
+}
+
+func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
+	root, ok := s.requireProject(w, r.PathValue("key"))
+	if !ok {
+		return
+	}
+	dir := r.URL.Query().Get("dir")
+	if dir != "" {
+		err := engine.ValidateContextPath(dir)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	files, err := repoFiles(root)
+	if err != nil {
+		serverError(w, "listing files", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, treeDTO{Dir: dir, Entries: treeLevel(files, dir)})
+}
+
+type contextFileDTO struct {
+	Path    string `json:"path"`
+	Present bool   `json:"present"`
+}
+
+type contextDTO struct {
+	Always []contextFileDTO `json:"always"`
+	Picked []contextFileDTO `json:"picked"`
+}
+
+var alwaysContextFiles = []string{"AGENTS.md", "CLAUDE.md"}
+
+func isRegularFile(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func (s *Server) contextDTO(root, key string) (contextDTO, error) {
+	g, err := engine.LoadGlobalDefaultsFrom(s.opts.Home)
+	if err != nil {
+		return contextDTO{}, fmt.Errorf("loading global config: %w", err)
+	}
+	out := contextDTO{Always: []contextFileDTO{}, Picked: []contextFileDTO{}}
+	for _, name := range alwaysContextFiles {
+		out.Always = append(out.Always, contextFileDTO{Path: name, Present: isRegularFile(filepath.Join(root, name))})
+	}
+	for _, p := range engine.ContextPicks(g, key) {
+		out.Picked = append(out.Picked, contextFileDTO{Path: p, Present: isRegularFile(filepath.Join(root, filepath.FromSlash(p)))})
+	}
+	return out, nil
+}
+
+func (s *Server) getContext(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	root, ok := s.requireProject(w, key)
+	if !ok {
+		return
+	}
+	out, err := s.contextDTO(root, key)
+	if err != nil {
+		serverError(w, "reading context files", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// checkPickable rejects a pick that is not a regular file inside root once
+// symlinks are resolved.
+func checkPickable(root, p string) error {
+	err := engine.ValidateContextPath(p)
+	if err != nil {
+		return err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("resolving %s: %w", root, err)
+	}
+	full, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(p)))
+	if err != nil {
+		return fmt.Errorf("context file %q: not found in the repository", p)
+	}
+	rel, err := filepath.Rel(realRoot, full)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("context file %q: resolves outside the repository", p)
+	}
+	if !isRegularFile(full) {
+		return fmt.Errorf("context file %q: not a file", p)
+	}
+	return nil
+}
+
+func (s *Server) putContext(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	root, ok := s.requireProject(w, key)
+	if !ok {
+		return
+	}
+	var body struct {
+		Picked []string `json:"picked"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	for _, p := range body.Picked {
+		err := checkPickable(root, p)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	s.editMu.Lock()
+	err := engine.SetContextPicks(s.opts.Home, key, body.Picked)
+	s.editMu.Unlock()
+	if err != nil {
+		serverError(w, "saving context files", err)
+		return
+	}
+	out, err := s.contextDTO(root, key)
+	if err != nil {
+		serverError(w, "reading context files", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type checkDTO struct {
+	Pattern     string `json:"pattern"`
+	Destination string `json:"destination"`
+}
+
+type checkSkillDTO struct {
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Global      bool       `json:"global"`
+	Checks      []checkDTO `json:"checks"`
+}
+
+type checksDTO struct {
+	Skills []checkSkillDTO `json:"skills"`
+}
+
+// checkTools are the rule tools one check writes.
+var checkTools = []string{"Edit", "Write"}
+
+func isCheckRule(rule engine.Rule) bool {
+	return rule.Command == "" && slices.Contains(checkTools, rule.Tool)
+}
+
+func repoRulesDir(root string) string { return filepath.Join(root, ".angry-bear") }
+
+// destinationDir is the folder of the rules file of destination, or an
+// error when the project has no such file: without a repo identity the
+// machine file would be the repo file.
+func destinationDir(p *workspace.Project, destination string) (string, error) {
+	switch destination {
+	case workspace.DestRepo:
+		return repoRulesDir(p.Root), nil
+	case workspace.DestMachine:
+		if p.RepoConfigDir == "" {
+			return "", fmt.Errorf("this project has no remote, so it has no machine-level rules")
+		}
+		return p.RepoConfigDir, nil
+	}
+	return "", fmt.Errorf(`destination must be "repo" or "machine"`)
+}
+
+func readDestination(p *workspace.Project, destination string) ([]engine.Rule, error) {
+	dir, err := destinationDir(p, destination)
+	if err != nil {
+		return nil, err
+	}
+	matched, err := engine.LoadConfigFromDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s rules: %w", destination, err)
+	}
+	rules := make([]engine.Rule, 0, len(matched))
+	for _, m := range matched {
+		rules = append(rules, m.Rule)
+	}
+	return rules, nil
+}
+
+func (s *Server) checksDTO(root, key string) (checksDTO, error) {
+	p, err := workspace.Load(root)
+	if err != nil {
+		return checksDTO{}, fmt.Errorf("loading project: %w", err)
+	}
+	skills, err := s.projectSkills(key, root)
+	if err != nil {
+		return checksDTO{}, err
+	}
+	destinations := []string{workspace.DestRepo}
+	if p.RepoConfigDir != "" {
+		destinations = append(destinations, workspace.DestMachine)
+	}
+	checks := map[string][]checkDTO{}
+	for _, dest := range destinations {
+		rules, err := readDestination(p, dest)
+		if err != nil {
+			return checksDTO{}, err
+		}
+		for _, rule := range rules {
+			if !isCheckRule(rule) {
+				continue
+			}
+			c := checkDTO{Pattern: rule.Path, Destination: dest}
+			if !slices.Contains(checks[rule.Skill], c) {
+				checks[rule.Skill] = append(checks[rule.Skill], c)
+			}
+		}
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return checksDTO{}, fmt.Errorf("resolving %s: %w", root, err)
+	}
+	out := checksDTO{Skills: []checkSkillDTO{}}
+	index := map[string]int{}
+	for _, sk := range skills {
+		global := !inside(realRoot, sk.Source)
+		if i, ok := index[sk.Name]; ok {
+			out.Skills[i].Global = out.Skills[i].Global && global
+			continue
+		}
+		index[sk.Name] = len(out.Skills)
+		out.Skills = append(out.Skills, checkSkillDTO{Name: sk.Name, Description: sk.Description, Global: global, Checks: nonNil(checks[sk.Name])})
+	}
+	return out, nil
+}
+
+// inside reports whether the file lies under dir once its symlinks resolve.
+func inside(dir, file string) bool {
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		real = file
+	}
+	rel, err := filepath.Rel(dir, real)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func (s *Server) getChecks(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	root, ok := s.requireProject(w, key)
+	if !ok {
+		return
+	}
+	out, err := s.checksDTO(root, key)
+	if err != nil {
+		serverError(w, "reading checks", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type checkBody struct {
+	Skill       string    `json:"skill"`
+	Pattern     string    `json:"pattern"`
+	Destination string    `json:"destination"`
+	Replace     *checkDTO `json:"replace,omitempty"`
+}
+
+func validCheck(w http.ResponseWriter, skill, pattern string) bool {
+	if skill == "" || strings.TrimSpace(pattern) == "" {
+		writeError(w, http.StatusBadRequest, "a check needs a skill and a pattern")
+		return false
+	}
+	return true
+}
+
+func withoutCheck(rules []engine.Rule, skill, pattern string) ([]engine.Rule, bool) {
+	kept := make([]engine.Rule, 0, len(rules))
+	for _, rule := range rules {
+		if isCheckRule(rule) && rule.Skill == skill && rule.Path == pattern {
+			continue
+		}
+		kept = append(kept, rule)
+	}
+	return kept, len(kept) != len(rules)
+}
+
+func withCheck(rules []engine.Rule, skill, pattern string) []engine.Rule {
+	out := slices.Clone(rules)
+	for _, tool := range checkTools {
+		rule := engine.Rule{Tool: tool, Path: pattern, Skill: skill, Agent: "*"}
+		if !slices.Contains(out, rule) {
+			out = append(out, rule)
+		}
+	}
+	return out
+}
+
+func (s *Server) writeDestination(p *workspace.Project, destination string, rules []engine.Rule) error {
+	return workspace.SaveRulesTo(p, engine.Config{Version: 1, Tools: rules}, destination)
+}
+
+// changeChecks loads the project, lets edit write its rule files, and
+// answers with the project's checks. edit returns a status and message to
+// reject the change before it writes anything.
+func (s *Server) changeChecks(w http.ResponseWriter, key string, edit func(p *workspace.Project) (int, string, error)) {
+	root, ok := s.requireProject(w, key)
+	if !ok {
+		return
+	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	p, err := workspace.Load(root)
+	if err != nil {
+		serverError(w, "loading project", err)
+		return
+	}
+	status, msg, err := edit(p)
+	if err != nil {
+		serverError(w, "saving checks", err)
+		return
+	}
+	if status != 0 {
+		writeError(w, status, msg)
+		return
+	}
+	out, err := s.checksDTO(root, key)
+	if err != nil {
+		serverError(w, "reading checks", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func destinationProblem(p *workspace.Project, destination string) string {
+	_, err := destinationDir(p, destination)
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
+	var body checkBody
+	if !decode(w, r, &body) || !validCheck(w, body.Skill, body.Pattern) {
+		return
+	}
+	if body.Replace != nil && strings.TrimSpace(body.Replace.Pattern) == "" {
+		writeError(w, http.StatusBadRequest, "replace needs a pattern")
+		return
+	}
+	s.changeChecks(w, r.PathValue("key"), func(p *workspace.Project) (int, string, error) {
+		if msg := destinationProblem(p, body.Destination); msg != "" {
+			return http.StatusBadRequest, msg, nil
+		}
+		target, err := readDestination(p, body.Destination)
+		if err != nil {
+			return 0, "", err
+		}
+		if body.Replace == nil {
+			return 0, "", s.writeDestination(p, body.Destination, withCheck(target, body.Skill, body.Pattern))
+		}
+		if msg := destinationProblem(p, body.Replace.Destination); msg != "" {
+			return http.StatusBadRequest, msg, nil
+		}
+		if body.Replace.Destination == body.Destination {
+			rest, found := withoutCheck(target, body.Skill, body.Replace.Pattern)
+			if !found {
+				return http.StatusNotFound, "no such check", nil
+			}
+			return 0, "", s.writeDestination(p, body.Destination, withCheck(rest, body.Skill, body.Pattern))
+		}
+		old, err := readDestination(p, body.Replace.Destination)
+		if err != nil {
+			return 0, "", err
+		}
+		rest, found := withoutCheck(old, body.Skill, body.Replace.Pattern)
+		if !found {
+			return http.StatusNotFound, "no such check", nil
+		}
+		err = s.writeDestination(p, body.Destination, withCheck(target, body.Skill, body.Pattern))
+		if err != nil {
+			return 0, "", err
+		}
+		return 0, "", s.writeDestination(p, body.Replace.Destination, rest)
+	})
+}
+
+func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
+	var body checkBody
+	if !decode(w, r, &body) || !validCheck(w, body.Skill, body.Pattern) {
+		return
+	}
+	s.changeChecks(w, r.PathValue("key"), func(p *workspace.Project) (int, string, error) {
+		if msg := destinationProblem(p, body.Destination); msg != "" {
+			return http.StatusBadRequest, msg, nil
+		}
+		rules, err := readDestination(p, body.Destination)
+		if err != nil {
+			return 0, "", err
+		}
+		rest, found := withoutCheck(rules, body.Skill, body.Pattern)
+		if !found {
+			return http.StatusNotFound, "no such check", nil
+		}
+		return 0, "", s.writeDestination(p, body.Destination, rest)
+	})
+}

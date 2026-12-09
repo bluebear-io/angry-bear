@@ -33,6 +33,12 @@ const (
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects", s.getProjects)
 	mux.HandleFunc("PUT /api/projects/skip", s.putSkip)
+	mux.HandleFunc("GET /api/projects/{key}/tree", s.getTree)
+	mux.HandleFunc("GET /api/projects/{key}/context", s.getContext)
+	mux.HandleFunc("PUT /api/projects/{key}/context", s.putContext)
+	mux.HandleFunc("GET /api/projects/{key}/checks", s.getChecks)
+	mux.HandleFunc("PUT /api/projects/{key}/checks", s.putCheck)
+	mux.HandleFunc("DELETE /api/projects/{key}/checks", s.deleteCheck)
 	mux.HandleFunc("GET /api/agents", s.getAgents)
 	mux.HandleFunc("GET /api/skills", s.getSkills)
 	mux.HandleFunc("GET /api/rules", s.getRules)

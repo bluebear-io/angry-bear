@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,18 +51,26 @@ var valueOpts = map[string]bool{
 	"-o": true, "--push-option": true, "--repo": true, "--receive-pack": true, "--exec": true,
 }
 
-// pushArgs is what a push command names: its remote and refspecs, and its
-// flags (each without its value).
+// OverrideOption is the push option (`git push -o angry-bear-override`) that
+// lets a push through the judge.
+const OverrideOption = "angry-bear-override"
+
+// pushArgs is what a push command names: its remote and refspecs, its flags
+// (each without its value) and its push options' values.
 type pushArgs struct {
-	refspecs []string
-	flags    map[string]bool
+	refspecs    []string
+	flags       map[string]bool
+	pushOptions []string
 }
 
 func parsePush(rest string) pushArgs {
+	return parsePushWords(strings.Fields(rest))
+}
+
+func parsePushWords(fields []string) pushArgs {
 	a := pushArgs{flags: map[string]bool{}}
 	var words []string
 	repo := false
-	fields := strings.Fields(rest)
 	for i := 0; i < len(fields); i++ {
 		w := fields[i]
 		if !strings.HasPrefix(w, "-") || w == "-" {
@@ -69,14 +78,25 @@ func parsePush(rest string) pushArgs {
 			continue
 		}
 		name := w
-		if k := strings.Index(w, "="); k > 0 {
+		k := strings.Index(w, "=")
+		if k > 0 {
 			name = w[:k]
+		}
+		if strings.HasPrefix(w, "-o") && len(w) > 2 {
+			name = "-o"
+			a.pushOptions = append(a.pushOptions, w[2:])
+		}
+		if name == "--push-option" && k > 0 {
+			a.pushOptions = append(a.pushOptions, w[k+1:])
 		}
 		a.flags[name] = true
 		if name == "--repo" {
 			repo = true
 		}
 		if valueOpts[w] {
+			if (w == "-o" || w == "--push-option") && i+1 < len(fields) {
+				a.pushOptions = append(a.pushOptions, fields[i+1])
+			}
 			i++
 		}
 	}
@@ -85,6 +105,82 @@ func parsePush(rest string) pushArgs {
 	}
 	a.refspecs = words
 	return a
+}
+
+// shellCommands splits command into its simple commands, each as its words
+// with quotes and escapes removed: a separator or a word break inside quotes
+// is text.
+func shellCommands(command string) [][]string {
+	var cmds [][]string
+	var words []string
+	var word strings.Builder
+	inWord := false
+	var quote rune
+	escaped := false
+	endWord := func() {
+		if inWord {
+			words = append(words, word.String())
+			word.Reset()
+			inWord = false
+		}
+	}
+	endCommand := func() {
+		endWord()
+		if len(words) > 0 {
+			cmds = append(cmds, words)
+			words = nil
+		}
+	}
+	for _, c := range command {
+		switch {
+		case escaped:
+			word.WriteRune(c)
+			inWord, escaped = true, false
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else if c == '\\' && quote == '"' {
+				escaped = true
+			} else {
+				word.WriteRune(c)
+			}
+		case c == '\'' || c == '"':
+			quote, inWord = c, true
+		case c == '\\':
+			escaped = true
+		case strings.ContainsRune(";&|()`\n", c):
+			endCommand()
+		case c == ' ' || c == '\t' || c == '\r':
+			endWord()
+		default:
+			word.WriteRune(c)
+			inWord = true
+		}
+	}
+	endCommand()
+	return cmds
+}
+
+// gitPushArgs returns the words after `push` when words run `git push` (git by
+// name or path, its global options before push), else ok=false.
+func gitPushArgs(words []string) ([]string, bool) {
+	for i, w := range words {
+		base := filepath.Base(strings.ReplaceAll(w, "\\", "/"))
+		if base != "git" && base != "git.exe" {
+			continue
+		}
+		j := i + 1
+		for j < len(words) && strings.HasPrefix(words[j], "-") {
+			if words[j] == "-C" || words[j] == "-c" {
+				j++
+			}
+			j++
+		}
+		if j < len(words) && words[j] == "push" {
+			return words[j+1:], true
+		}
+	}
+	return nil, false
 }
 
 // IsPush reports whether command runs a `git push` the judge judges: not
@@ -99,6 +195,33 @@ func IsPush(command string) bool {
 		return false
 	}
 	return !(a.flags["--tags"] && len(a.refspecs) == 0)
+}
+
+// quotedPushRe finds a git push inside one word: a quoted string that a
+// shell may still run (bash -c '…', "$(…)", "`…`").
+var quotedPushRe = regexp.MustCompile(`\bgit(?:\.exe)?\b[\s\S]*\bpush\b`)
+
+// IsOverride reports whether command pushes and every push in it carries the
+// override push option. A git push inside a quoted word counts as a push
+// without the option, as it may run unseen.
+func IsOverride(command string) bool {
+	pushes := 0
+	for _, words := range shellCommands(command) {
+		for _, w := range words {
+			if quotedPushRe.MatchString(w) {
+				return false
+			}
+		}
+		args, ok := gitPushArgs(words)
+		if !ok {
+			continue
+		}
+		pushes++
+		if !slices.Contains(parsePushWords(args).pushOptions, OverrideOption) {
+			return false
+		}
+	}
+	return pushes > 0
 }
 
 // PushTarget returns "" when the push in command sends only the checked-out

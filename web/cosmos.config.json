@@ -1,0 +1,6 @@
+{
+  "plugins": ["react-cosmos-plugin-vite"],
+  "vite": {
+    "configPath": "./cosmos.vite.config.ts"
+  }
+}

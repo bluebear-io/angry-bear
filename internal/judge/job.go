@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,11 +14,27 @@ import (
 // SessionRequest is one model session the judge asks for.
 type SessionRequest struct {
 	Model  string
+	Effort string
 	Prompt string
 	// Dir is the repository the session reads.
 	Dir string
 	// ReadDirs are extra directories the session may read (skills, state).
 	ReadDirs []string
+	// OnEvent, when set, is called for each step the session takes while it
+	// runs. A runner that cannot stream never calls it.
+	OnEvent func(SessionEvent)
+}
+
+// SessionEvent is one step of a running session: a tool call or a block of
+// text.
+type SessionEvent struct {
+	// Kind is EventToolUse or EventText.
+	Kind string
+	// Tool and Path are set for a tool call: its name and the file or
+	// directory it targets.
+	Tool, Path string
+	// Text is the model's text.
+	Text string
 }
 
 // SessionResult is a session's answer.
@@ -37,7 +54,10 @@ type Runner interface {
 
 // Job is one background judging of one change.
 type Job struct {
+	RunID       string      `json:"run_id"`
+	Branch      string      `json:"branch"`
 	Top         string      `json:"top"`
+	Project     string      `json:"project,omitempty"`
 	Session     string      `json:"session"`
 	Checkers    []Checker   `json:"checkers"`
 	Parent      ParentInput `json:"parent"`
@@ -47,13 +67,24 @@ type Job struct {
 	LockToken   string      `json:"lock_token"`
 	FollowUp    *FollowUp   `json:"follow_up,omitempty"`
 	DeltaError  string      `json:"delta_error,omitempty"`
-	EstUSD      float64     `json:"est_usd"`
-	CheckerUSD  float64     `json:"checker_usd"`
-	ParentUSD   float64     `json:"parent_usd"`
-	Concurrency int         `json:"concurrency"`
-	Checker     string      `json:"checker_model"`
-	ParentModel string      `json:"parent_model"`
-	TimeoutSecs int         `json:"timeout_seconds"`
+	// RootOnly is a job of a repository with no skill mapping: no checkers,
+	// the parent judges the push against the instruction files alone.
+	RootOnly bool `json:"root_only,omitempty"`
+	// SkippedFiles are the generated, lock and vendored files a root-only
+	// job does not judge.
+	SkippedFiles []string `json:"skipped_files,omitempty"`
+	// ContextMissing are the picked context files absent from the checkout.
+	ContextMissing []string `json:"context_missing,omitempty"`
+	EstUSD         float64  `json:"est_usd"`
+	CheckerUSD     float64  `json:"checker_usd"`
+	ParentUSD      float64  `json:"parent_usd"`
+	Concurrency    int      `json:"concurrency"`
+	Checker        string   `json:"checker_model"`
+	ParentModel    string   `json:"parent_model"`
+	// CheckerEffort and ParentEffort are the sessions' effort levels.
+	CheckerEffort string `json:"checker_effort"`
+	ParentEffort  string `json:"parent_effort"`
+	TimeoutSecs   int    `json:"timeout_seconds"`
 	// Bin is the CLI the runner runs (the agent's).
 	Bin string `json:"bin"`
 }
@@ -62,9 +93,13 @@ type sessionOutcome struct {
 	verdict *Verdict
 	seconds int
 	cost    float64
+	// failure is why a session gave no readable verdict.
+	failure string
 }
 
-func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt, label string, files int) sessionOutcome {
+// session runs one model session. checker is the checker's index in
+// j.Checkers, nil for the parent judge.
+func (j *Job) session(ctx context.Context, r Runner, store *Store, rec *Recorder, model, effort, prompt, label string, checker *int, files int) sessionOutcome {
 	started := time.Now()
 	sctx := ctx
 	if j.TimeoutSecs > 0 {
@@ -72,12 +107,32 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt
 		sctx, cancel = context.WithTimeout(ctx, time.Duration(j.TimeoutSecs)*time.Second)
 		defer cancel()
 	}
-	res := r.Run(sctx, SessionRequest{Model: model, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs})
+	onEvent := func(e SessionEvent) {
+		if e.Kind != EventText {
+			rec.Emit(RunEvent{Type: e.Kind, Checker: label, CheckerIndex: checker, Tool: e.Tool, Path: e.Path, Text: e.Text})
+			return
+		}
+		var rest []string
+		for _, line := range strings.Split(e.Text, "\n") {
+			if f, ok := ParseFindingLine(line); ok {
+				rec.Emit(RunEvent{Type: EventFinding, Checker: label, CheckerIndex: checker, File: f.File, Line: f.Line, Severity: f.Severity, Summary: f.Summary})
+			} else if strings.TrimSpace(line) != "" {
+				rest = append(rest, line)
+			}
+		}
+		text := strings.Join(rest, "\n")
+		// The final JSON report reaches the run as the verdict, not as text.
+		if len(rest) == 0 || (strings.HasPrefix(strings.TrimSpace(text), "{") && ParseVerdict(text) != nil) {
+			return
+		}
+		rec.Emit(RunEvent{Type: EventText, Checker: label, CheckerIndex: checker, Text: text})
+	}
+	res := r.Run(sctx, SessionRequest{Model: model, Effort: effort, Prompt: prompt, Dir: j.Top, ReadDirs: j.ReadDirs, OnEvent: onEvent})
 	out := sessionOutcome{seconds: int(time.Since(started).Seconds())}
 	if res.Err == nil {
 		out.verdict = ParseVerdict(res.Text)
 	}
-	fields := map[string]any{"top": j.Top, "session": j.Session, "judge": label, "model": model, "files": files, "seconds": out.seconds, "follow_up": j.FollowUp != nil}
+	fields := map[string]any{"top": j.Top, "session": j.Session, "judge": label, "model": model, "effort": effort, "files": files, "seconds": out.seconds, "follow_up": j.FollowUp != nil}
 	if res.CostUSD != nil {
 		out.cost = *res.CostUSD
 		fields["cost"] = *res.CostUSD
@@ -93,7 +148,8 @@ func (j *Job) session(ctx context.Context, r Runner, store *Store, model, prompt
 		if res.Err != nil {
 			msg = res.Err.Error()
 		}
-		fields["error"] = truncate(msg, 500)
+		out.failure = truncate(msg, 500)
+		fields["error"] = out.failure
 	}
 	store.Log(fields)
 	return out
@@ -111,10 +167,28 @@ func truncate(s string, n int) string {
 // then the lock released. A checker with no readable answer makes the verdict
 // an error and the parent is not run. The waste guard stops the checkers when
 // they spend more than WasteFactor times their estimate, or one costs more
-// than OneCheckerWasteFactor times the average.
+// than OneCheckerWasteFactor times the average. A root-only job has no
+// checkers: its parent's verdict is an error when the parent costs more than
+// OneCheckerWasteFactor times its estimate.
 func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	defer releaseLock(j.LockFile, j.LockToken)
-	write := func(v Verdict) {
+	if j.RunID == "" {
+		id, err := NewRunID(time.Now())
+		if err != nil {
+			store.Log(map[string]any{"top": j.Top, "error": "run id, the run is not recorded: " + err.Error()})
+		}
+		j.RunID = id
+	}
+	var rec *Recorder
+	if j.RunID != "" {
+		rec = NewRecorder(filepath.Join(store.Dir, "runs"), RunMeta{
+			ID: j.RunID, Top: j.Top, Project: j.Project, Branch: j.Branch, Session: j.Session, Started: time.Now().UTC(), Checkers: j.Checkers,
+			CheckerModel: j.Checker, ParentModel: j.ParentModel, CheckerEffort: j.CheckerEffort, ParentEffort: j.ParentEffort,
+			ContextMissing: j.ContextMissing, RootOnly: j.RootOnly, SkippedFiles: j.SkippedFiles,
+		}, store)
+	}
+	write := func(v Verdict, cost float64) {
+		rec.Emit(RunEvent{Type: EventVerdict, Verdict: &v, Cost: cost})
 		data, err := json.Marshal(v)
 		if err == nil {
 			err = os.WriteFile(j.VerdictFile, data, 0o644)
@@ -124,14 +198,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		}
 	}
 	checkerUSD := j.CheckerUSD
-	if checkerUSD <= 0 {
-		checkerUSD = DefaultCheckerUSD
-	}
-	parentUSD := j.ParentUSD
-	if parentUSD <= 0 {
-		parentUSD = DefaultParentUSD
-	}
-	estimate := j.EstUSD - parentUSD
+	estimate := j.EstUSD - j.ParentUSD
 	if estimate < checkerUSD {
 		estimate = checkerUSD
 	}
@@ -154,7 +221,9 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 				fu = &FollowUp{Violations: fu.Violations, DeltaFile: c.DeltaFile}
 			}
 			prompt := CheckerPrompt(j.Parent.Policy, j.Top, c, fu)
-			out := j.session(ctx, r, store, j.Checker, prompt, c.Aspect.Name, len(c.Files))
+			rec.Emit(RunEvent{Type: EventCheckerStarted, Checker: c.Aspect.Name, CheckerIndex: &i})
+			out := j.session(ctx, r, store, rec, j.Checker, j.CheckerEffort, prompt, c.Aspect.Name, &i, len(c.Files))
+			rec.Emit(RunEvent{Type: EventCheckerDone, Checker: c.Aspect.Name, CheckerIndex: &i, Cost: out.cost, Seconds: out.seconds, Failed: out.verdict == nil, Reason: out.failure})
 			mu.Lock()
 			results[i] = &out
 			spent += out.cost
@@ -196,7 +265,7 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 	}
 	if waste != "" {
 		store.Log(map[string]any{"top": j.Top, "session": j.Session, "stopped": "waste", "why": waste, "started": started, "planned": len(j.Checkers), "cost": spent})
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s, after %d of %d checkers. The task is too big for one push: split it into smaller tasks, each its own push, then push again", waste, started, len(j.Checkers))})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s, after %d of %d checkers. The task is too big for one push: split it into smaller tasks, each its own push, then push again", waste, started, len(j.Checkers))}, spent)
 		return
 	}
 	var unread []string
@@ -212,20 +281,30 @@ func RunJob(ctx context.Context, j *Job, r Runner, store *Store) {
 		}
 	}
 	if len(unread) > 0 {
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the checkers of %s after %d s", strings.Join(unread, ", "), checkerSeconds), Seconds: checkerSeconds})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the checkers of %s after %d s", strings.Join(unread, ", "), checkerSeconds), Seconds: checkerSeconds}, spent)
 		return
 	}
 	prompt := ParentPrompt(j.Parent, findings, j.FollowUp)
-	parent := j.session(ctx, r, store, j.ParentModel, prompt, "parent", len(j.Parent.Files))
+	if j.RootOnly {
+		prompt = RootOnlyPrompt(j.Parent, j.FollowUp)
+	}
+	rec.Emit(RunEvent{Type: EventParentStarted})
+	parent := j.session(ctx, r, store, rec, j.ParentModel, j.ParentEffort, prompt, "parent", nil, len(j.Parent.Files))
 	seconds := checkerSeconds + parent.seconds
 	store.Log(map[string]any{"top": j.Top, "session": j.Session, "done": true, "started": started, "planned": len(j.Checkers), "est_usd": j.EstUSD, "cost": spent + parent.cost})
+	if j.RootOnly && parent.cost > OneCheckerWasteFactor*j.ParentUSD {
+		why := fmt.Sprintf("the root judge cost $%.2f, more than %g times its estimate of $%.2f", parent.cost, OneCheckerWasteFactor, j.ParentUSD)
+		store.Log(map[string]any{"top": j.Top, "session": j.Session, "stopped": "waste", "why": why, "cost": parent.cost})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("stopped for waste: %s. The task is too big for one push: split it into smaller tasks, each its own push, then push again", why), Seconds: seconds}, parent.cost)
+		return
+	}
 	if parent.verdict == nil {
-		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds})
+		write(Verdict{Verdict: "error", Message: fmt.Sprintf("no readable verdict from the parent judge after %d s", seconds), Seconds: seconds}, spent+parent.cost)
 		return
 	}
 	v := *parent.verdict
 	v.Seconds = seconds
-	write(v)
+	write(v, spent+parent.cost)
 }
 
 // RunJobFile loads a job file, runs it and removes the file.

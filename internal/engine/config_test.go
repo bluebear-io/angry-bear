@@ -3,8 +3,11 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"testing"
 )
 
@@ -681,7 +684,7 @@ func TestLoadGlobalConfigFromDir_DoesNotAppendCareBear(t *testing.T) {
 
 func TestMergeJudge(t *testing.T) {
 	on, off := true, false
-	base := &JudgeConfig{Enabled: &on, CheckerModel: "sonnet", MaxCheckers: 12, MaxUSD: 4, SkillDirs: []string{"a"}}
+	base := &JudgeConfig{Enabled: &on, CheckerModel: "sonnet", CheckerEffort: "low", MaxCheckers: 12, MaxUSD: 4, SkillDirs: []string{"a"}}
 	if MergeJudge(base, nil) != base {
 		t.Error("no override keeps the base")
 	}
@@ -689,12 +692,12 @@ func TestMergeJudge(t *testing.T) {
 		t.Error("no base copies the override")
 	}
 	m := MergeJudge(base, &JudgeConfig{
-		Enabled: &off, RequirePlan: &on, ParentModel: "opus", SeverityPolicy: "p", StateDir: "s", ClaudeBin: "c",
+		Enabled: &off, RequirePlan: &on, ParentModel: "opus", ParentEffort: "max", SeverityPolicy: "p", StateDir: "s", ClaudeBin: "c",
 		Concurrency: 2, MergeUnderLines: 5, MaxDiffBytes: 9, TimeoutMinutes: 3, MaxUSD: 1,
 		SkillMap: []JudgeSkillPath{{Path: "x", Skill: "y"}}, SkillDirs: []string{"b"}, IgnoreSkills: []string{"i"},
 		PlanPaths: []string{"p"}, PlanSkills: []string{"ps"},
 	})
-	if *m.Enabled || !*m.RequirePlan || m.CheckerModel != "sonnet" || m.ParentModel != "opus" || m.MaxCheckers != 12 ||
+	if *m.Enabled || !*m.RequirePlan || m.CheckerModel != "sonnet" || m.ParentModel != "opus" || m.CheckerEffort != "low" || m.ParentEffort != "max" || m.MaxCheckers != 12 ||
 		m.MaxUSD != 1 || m.Concurrency != 2 || m.SkillDirs[0] != "b" || len(m.SkillMap) != 1 || m.PlanSkills[0] != "ps" {
 		t.Errorf("merged = %+v", m)
 	}
@@ -723,5 +726,190 @@ func TestLoadGlobalConfigFromDirMergesJudge(t *testing.T) {
 	}
 	if cfg.Judge == nil || !*cfg.Judge.Enabled || cfg.Judge.MaxCheckers != 3 {
 		t.Errorf("judge = %+v", cfg.Judge)
+	}
+}
+
+func TestLoadGlobalConfigFileKeepsDefaultsForMissingKeys(t *testing.T) {
+	t.Parallel()
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	err := os.WriteFile(configPath, []byte(`{"judge":{"enabled":false}}`), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loadGlobalConfigFile(configPath, globalConfigDefaults())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := globalConfigDefaults()
+	if !reflect.DeepEqual(got.SkillPaths, want.SkillPaths) {
+		t.Errorf("got SkillPaths %v, want %v", got.SkillPaths, want.SkillPaths)
+	}
+	if !reflect.DeepEqual(got.IgnorePatterns, want.IgnorePatterns) {
+		t.Errorf("got IgnorePatterns %v, want %v", got.IgnorePatterns, want.IgnorePatterns)
+	}
+	if got.StateTTLHours != want.StateTTLHours {
+		t.Errorf("got StateTTLHours %d, want %d", got.StateTTLHours, want.StateTTLHours)
+	}
+}
+
+func TestSetSkippedKeepsOtherKeys(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".angry-bear", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"judge":{"enabled":true}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() map[string]any {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	if err := SetSkipped(home, "b/two", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "acme/widgets", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "acme/widgets", true); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	m := read()
+	if want := []any{"acme/widgets", "b/two"}; !reflect.DeepEqual(m["skipped_projects"], want) {
+		t.Errorf("got skipped_projects %v, want %v", m["skipped_projects"], want)
+	}
+	if j, _ := m["judge"].(map[string]any); j["enabled"] != true {
+		t.Errorf("got judge %v, want enabled true", m["judge"])
+	}
+
+	if err := SetSkipped(home, "acme/widgets", false); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	if err := SetSkipped(home, "b/two", false); err != nil {
+		t.Fatalf("SetSkipped: %v", err)
+	}
+	m = read()
+	if list, _ := m["skipped_projects"].([]any); len(list) != 0 {
+		t.Errorf("got skipped_projects %v, want empty", m["skipped_projects"])
+	}
+	if j, _ := m["judge"].(map[string]any); j["enabled"] != true {
+		t.Errorf("got judge %v, want enabled true", m["judge"])
+	}
+}
+
+func TestIsSkipped(t *testing.T) {
+	g := &GlobalConfig{SkippedProjects: []string{"acme/widgets"}}
+	tests := []struct {
+		name string
+		g    *GlobalConfig
+		key  string
+		want bool
+	}{
+		{"listed", g, "acme/widgets", true},
+		{"not listed", g, "acme/other", false},
+		{"nil config", nil, "acme/widgets", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsSkipped(tc.g, tc.key); got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSetContextPicksRejectsEscapes(t *testing.T) {
+	for _, bad := range []string{"../x", "/etc/passwd", "docs/../../x", "", "."} {
+		t.Run(bad, func(t *testing.T) {
+			home := t.TempDir()
+			err := SetContextPicks(home, "acme/widgets", []string{"docs/ok.md", bad})
+			if err == nil {
+				t.Fatalf("got nil error for %q, want an error", bad)
+			}
+			_, statErr := os.Stat(GlobalConfigPath(home))
+			if !os.IsNotExist(statErr) {
+				t.Errorf("got config written (stat err %v), want nothing written", statErr)
+			}
+		})
+	}
+}
+
+func TestSetContextPicksKeepsOtherProjectsAndKeys(t *testing.T) {
+	home := t.TempDir()
+	err := SetSkipped(home, "b/two", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = SetContextPicks(home, "acme/widgets", []string{"docs/a.md", "b.md"})
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	err = SetContextPicks(home, "b/two", []string{"x.md"})
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	err = SetContextPicks(home, "b/two", nil)
+	if err != nil {
+		t.Fatalf("SetContextPicks: %v", err)
+	}
+	g, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ContextPicks(g, "acme/widgets"), []string{"docs/a.md", "b.md"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got picks %v, want %v", got, want)
+	}
+	if got := ContextPicks(g, "b/two"); len(got) != 0 {
+		t.Errorf("got picks %v, want none", got)
+	}
+	if !IsSkipped(g, "b/two") {
+		t.Errorf("got b/two not skipped, want skipped")
+	}
+}
+
+// Hooks, the console and the CLI can each edit config.json at the same time;
+// no edit may be lost.
+func TestSetSkippedConcurrentEditsAllLand(t *testing.T) {
+	home := t.TempDir()
+	keys := make([]string, 20)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("org/repo-%02d", i)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(keys))
+	for _, key := range keys {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- SetSkipped(home, key, true)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("SetSkipped: %v", err)
+		}
+	}
+	cfg, err := LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if !IsSkipped(cfg, key) {
+			t.Errorf("got %s not skipped after %d concurrent skips, want every key skipped", key, len(keys))
+		}
 	}
 }

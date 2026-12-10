@@ -93,11 +93,18 @@ func testSettings(t *testing.T) Settings {
 	skills := t.TempDir()
 	writeSkill(t, skills, "go", goSkill)
 	on := true
-	s := Resolve(&engine.JudgeConfig{
-		Enabled:  &on,
-		StateDir: t.TempDir(),
-		SkillMap: []engine.JudgeSkillPath{{Path: "**/*.go", Skill: "go"}},
+	s, err := Resolve(&engine.JudgeConfig{
+		Enabled:       &on,
+		CheckerModel:  "claude-sonnet-5-5",
+		ParentModel:   "claude-opus-5-5",
+		CheckerEffort: "low",
+		ParentEffort:  "high",
+		StateDir:      t.TempDir(),
+		SkillMap:      []engine.JudgeSkillPath{{Path: "**/*.go", Skill: "go"}},
 	}, t.TempDir(), "", nil)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
 	s.SkillDirs = []string{skills}
 	return s
 }

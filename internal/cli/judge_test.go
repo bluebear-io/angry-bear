@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bluebear-io/angry-bear/internal/adapter"
+	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/judge"
 )
 
@@ -93,7 +94,7 @@ func TestJudgeStatus(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	out, err := execRoot(t, "", "judge", "status")
-	if err != nil || !strings.Contains(out, "Commit judge: off") || !strings.Contains(out, "checker sonnet, parent opus") || !strings.Contains(out, "skill map:   none") {
+	if err != nil || !strings.Contains(out, "Commit judge: off") || !strings.Contains(out, "checker claude-opus-5-5 (medium effort), parent claude-opus-5-5 (medium effort)") || !strings.Contains(out, "skill map:   none") {
 		t.Errorf("status: %v\n%s", err, out)
 	}
 }
@@ -117,6 +118,31 @@ func TestJudgeHookCommand(t *testing.T) {
 	t.Setenv(judge.EnvJudge, "1")
 	if out, err := execRoot(t, `{"tool_input":{"command":"git push"}}`, "judge", "hook"); err != nil || out != "" {
 		t.Errorf("a judge session's own calls are allowed: %v %q", err, out)
+	}
+}
+
+func TestJudgeHookDeniesAPushUnderInvalidSettings(t *testing.T) {
+	for _, tt := range []struct{ judge, key string }{
+		{`{"enabled": true, "parent_effort": "extreme"}`, "parent_effort"},
+		{`{"enabled": true, "checker_model": "sonnet"}`, "checker_model"},
+	} {
+		home := judgeHome(t)
+		cfgPath := filepath.Join(home, ".angry-bear", "config.json")
+		if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte(`{"judge": `+tt.judge+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		repo := t.TempDir()
+		if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+		in := `{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"` + filepath.ToSlash(repo) + `"}`
+		out, err := execRoot(t, in, "judge", "hook", "claude")
+		if err != nil || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(out, tt.key) {
+			t.Errorf("judge %s: got %v %s, want a deny naming %s", tt.judge, err, out, tt.key)
+		}
 	}
 }
 
@@ -194,5 +220,51 @@ func TestJudgePlanCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if _, err := execRoot(t, "", "judge", "plan", "a", "b"); err == nil {
 		t.Error("outside a repository is an error")
+	}
+}
+
+func gitRepoWithOrigin(t *testing.T, remote string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", remote}} {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func TestLoadJudgeSkipsBeforeReadingTheRepo(t *testing.T) {
+	home := judgeHome(t)
+	top := gitRepoWithOrigin(t, "git@github.com:skip-org/broken.git")
+	if err := os.MkdirAll(filepath.Join(top, ".angry-bear"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, ".angry-bear", "skill_enforcement.json"), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SetSkipped(home, "skip-org/broken", true); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _, err := loadJudge(top)
+	if err != nil {
+		t.Fatalf("got error %v, want a skipped repository to load nothing", err)
+	}
+	if !s.Skipped {
+		t.Error("got Skipped false, want true")
+	}
+}
+
+func TestLoadJudgeNamesTheProject(t *testing.T) {
+	judgeHome(t)
+	top := gitRepoWithOrigin(t, "git@github.com:acme/widgets.git")
+	s, _, err := loadJudge(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Project != "acme/widgets" {
+		t.Errorf("got project %q, want acme/widgets", s.Project)
 	}
 }

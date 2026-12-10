@@ -118,6 +118,16 @@ angry-bear judge plan <base> <head>  # The checkers a push would plan (dry run)
 
 See [Commit judge](#commit-judge).
 
+### `angry-bear console` — Web console
+
+```bash
+angry-bear console            # Serve the console on a free loopback port and open it
+angry-bear console --port 4321
+angry-bear console --no-open  # Print the URL without opening the browser
+```
+
+See [Web console](#web-console).
+
 ### `angry-bear status` — Project overview
 
 Shows enforcement rules, active sessions with loaded skills, discovered skill definitions, and detected agent integrations.
@@ -214,6 +224,51 @@ angry-bear    # launches the TUI
 | `g` / `p` | Switch global / project config |
 | `Esc` | Save and exit |
 
+## Web console
+
+`angry-bear console` serves a web console on `127.0.0.1` and opens it in your browser. It updates live as hooks fire and the judge works. Stop it with Ctrl-C.
+
+angry-bear detects every repository where its hooks have run (Claude Code, Cursor), so there is no project to configure.
+
+**Pages**
+
+| Page | Route | Shows |
+|------|-------|-------|
+| Overview | `/` | Hook health, recent events, the latest judge run |
+| Skills | `/skills`, `/skills/<name>` | Every skill in one table, with its project, the files it checks and the agents that loaded it; a skill's page shows its `SKILL.md` |
+| Events | `/events` | The hook event log, newest first |
+| Judge | `/judge`, `/judge/<run>` | Every push the commit judge checked, and one run's live page |
+| Projects | `/projects`, `/projects/<key>` | The detected repositories and their skip switch; a project's page edits which files each skill checks and the root judge's context files |
+| Settings | `/settings` | Enforcement and commit judge settings, per project or machine-wide |
+
+**Header**
+
+- **Global filter:** Project, Agent and Time range (Last 24 hours or Last 7 days). Every page except Projects follows it. The default is everything. It persists for the browser session. A skipped project cannot be selected.
+- **Agent health:** a badge per agent: live (a hook fired in the last 15 minutes), idle (installed, no recent hook) or not installed.
+- **Bear and anger bar:** the bear gets angrier with violations in the last 24 hours for the selected projects and agents (the time range does not apply). Each hook BLOCK counts 1, and so does each violation that refuses a judge push. Warnings, passes, errored runs and overridden pushes count 0. The levels are calm (0), grumpy (1 to 4), angry (5 to 9) and furious (10 or more).
+
+**Projects.** Each row shows the repository, its last hook, its agents and its skill count. The switch skips a repository: angry-bear stops completely for it, with no rules, no judge, nothing recorded, and its old events and runs leave every view. Skipped repositories are stored in `~/.angry-bear/config.json` as `skipped_projects`.
+
+**Project page.** Click a repository's row to open its page (the switch only skips it). **Skills in this project** lists each skill the project loads, with the files it checks and where each check is saved: in the repo (`.angry-bear/`, shared via git) or on this machine. A skill from your user-level folders is marked **global**. **Check files with a skill** opens a file picker over the repository's files (tracked, plus untracked files that git does not ignore): pick a file, or a folder to check every file in it. Choose the skill and where to save the check. **Custom pattern** takes any path pattern instead, such as `cmd/**/*_test.go`. Editing a check uses the same form, and removing one asks first. A check is the same as `angry-bear add <skill> --tool Edit,Write --path <pattern>`, and removing it the same as the matching `angry-bear rm`. The page also lists the checks other rules make, such as one from `angry-bear add` with its default `--tool "*"`; removing or editing such a check changes all of its rules, and each keeps its tool and agent. When `judge.skill_map` is set, it replaces these checks for the commit judge. A repository without a git remote has no machine-level rules, so the this machine choice is turned off, with that reason. **Root judge context** shows `AGENTS.md` and `CLAUDE.md`, which the root judge always reads (or "not found"), and the files you picked for it. **Pick files** chooses more files with the same picker; a picked file that is gone from the checkout shows as "missing".
+
+**Skills.** One table lists the skills of the projects the global filter selects: Skill, Project, Checks files and Loaded by. A skill from your user-level folders shows the project **global** and appears once, with the files it checks in every selected project. Click a row to open the skill's page. It shows the skill's `SKILL.md` as formatted text (without its frontmatter; the description is shown instead), the project, and **Edit checks on the project page**, which opens that project's page. Raw HTML in a `SKILL.md` is not rendered. Checks are edited only on the project page.
+
+**Settings.** With no project selected, you edit the machine defaults. With one project that has a git remote, you edit that repository's overrides, and only values that differ from the machine defaults are saved. With several projects, or a repository without a remote, settings are read-only. The Judge section holds every commit judge setting: on or off, the checker and parent models (Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable 5.2) and effort levels, and the budget and limits.
+
+**Judge run page.** A run shows a flow graph: checker nodes wired into the parent judge and its verdict card. Each checker shows speech bubbles for what it reads and finds. A header shows the run's cost and elapsed time, and a live feed lists every step. A run that was let through with `-o angry-bear-override` is listed as **Overridden**.
+
+**Checker review.** Click a checker to review it like a pull request. The drawer lists each file the checker was given. A file with findings starts open and a passed file starts collapsed. A file shows its diff, numbered by the new file, with each finding under the line it names. Findings without a line, or outside the diff, appear as file comments. Each file header lists the rules it **Violates**. A finding the parent judge left out of its verdict is dimmed and marked "dropped by the parent judge". The drawer also shows the rule text the checker judged against. A run recorded before the judge kept checker patches shows the findings without a diff and says so.
+
+| Flag | Description |
+|------|-------------|
+| `--port <n>` | Port to listen on; by default a free port. A port in use is an error |
+| `--no-open` | Print the URL without opening the browser |
+| `--dev <url>` | Proxy page requests to a web dev server (for console development) |
+
+The printed URL carries a per-launch token: the console needs it to change rules or settings.
+
+Release and Homebrew binaries include the console. A plain `go install` build does not, and `angry-bear console` says so: build from source with `make build` (or `make install`), which builds the web console first and needs Node 24.
+
 ## How It Works
 
 ```
@@ -255,7 +310,8 @@ Use `--repo` with `add` and `rm` to manage repo-level rules. Repo rules take pre
   events.log                          # enforcement log
   repos/{hash}-{slug}/                # per-repo
     skill_enforcement.json            #   machine-only rules
-    config.json                       #   config overrides
+    config.json                       #   config overrides (the console writes only values that differ from the machine defaults)
+    project.json                      #   detected project: roots, agents, last hook
     state/{session}.json              #   loaded skills
     preferences.json                  #   preferred checkout
 ```
@@ -306,18 +362,45 @@ On every `git push` the agent makes, the judge:
    skill's files, whatever their size, and refuses the push as "too big,
    split it" when it would take more than 12 reviewers (there is no cost cap:
    a big push's cost is paid and logged);
-3. runs the checkers (`sonnet`, 6 at once) and then a parent judge (`opus`)
-   through your own `claude` CLI, in the background. The agent is told the
+3. runs the checkers (6 at once) and then a parent judge, which also reads the
+   root `AGENTS.md`, `CLAUDE.md` and the files picked in `judge_context`
+   (200 KB at most in all), through your own
+   `claude` CLI, in the background. Both run Opus 5.5 (`claude-opus-5-5`) at
+   `medium` effort by default; `judge.checker_model` and `judge.parent_model`
+   take `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` or
+   `claude-fable-5-2`, and `judge.checker_effort` and `judge.parent_effort`
+   take `low`, `medium`, `high`, `xhigh` or `max`. The agent is told the
    judge started and to run the same command again;
 4. refuses the push only for a **block** with evidence (a bug, a security or
    data risk, a clear rule break, a plan that cannot run) or an **ask** (your
    recorded instruction contradicts a rule). Everything else is a warning,
    handed to the agent after the push.
 
+A repository with no skill map is judged in **root-only mode**: when it has a
+root `AGENTS.md`, `CLAUDE.md` or picked files, one parent session judges the
+whole push against them, with no checkers (lock, vendored and generated files
+are skipped and named); without them the push is allowed.
+
 After a refusal, the next push re-checks only the earlier findings and the
 fix. Verdicts are cached by content, so the same change is not judged twice.
 A commit with a `Port-of: <checkout> <base>..<head>` trailer that copies a
 merged change unchanged is not judged again.
+
+### Overriding the judge
+
+To push past the judge, add the push option `angry-bear-override`:
+
+```bash
+git push -o angry-bear-override
+```
+
+The judge lets the push through without running, records it, and the console
+lists it as **Overridden**; the bear does not count it. Every refusal tells
+the agent to ask you before it overrides. angry-bear asks nothing itself: to
+be asked, add a personal policy rule in the Bluebear app with trigger type
+`command`, matcher `command_regex` = `git push.*angry-bear-override` and
+action `ask`. Without such a rule, the push goes through. Details are in
+[docs/judge.md](docs/judge.md#override).
 
 Settings live under `judge` in `config.json`; see
 [docs/configuration.md](docs/configuration.md#judge-object). The design is in
@@ -350,7 +433,7 @@ Check `~/.claude/settings.json` → `hooks.PreToolUse` for a angry-bear entry. N
 
 ### Rules not showing?
 
-Run from within the project directory (needs `.git/` to identify the repo).
+Run from within the project directory (needs a `.git` directory or a linked worktree's `.git` file to find the project root).
 
 ### Agent blocked but shouldn't be?
 

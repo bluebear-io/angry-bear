@@ -107,7 +107,7 @@ func matchGlob(glob, path string) bool {
 }
 
 // NewSkillMap builds the skill map: settings' explicit map when it has one,
-// else rules' Edit and Write rules with a path. Ignored skills are left out.
+// else rules' file checks (Rule.IsFileCheck). Ignored skills are left out.
 // It returns nil when no skill covers any path.
 func NewSkillMap(s Settings, rules []engine.MatchedRule) *SkillMap {
 	ignore := map[string]bool{}
@@ -117,11 +117,7 @@ func NewSkillMap(s Settings, rules []engine.MatchedRule) *SkillMap {
 	entries := s.SkillMap
 	if len(entries) == 0 {
 		for _, r := range rules {
-			if r.Rule.Command != "" || r.Rule.Path == "" || r.Rule.Skill == "" {
-				continue
-			}
-			switch r.Rule.Tool {
-			case "Edit", "Write", "MultiEdit", "*", "":
+			if r.Rule.IsFileCheck() {
 				entries = append(entries, engine.JudgeSkillPath{Path: r.Rule.Path, Skill: r.Rule.Skill})
 			}
 		}

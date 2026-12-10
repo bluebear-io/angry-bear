@@ -2,6 +2,10 @@ version: 2
 
 project_name: angry-bear
 
+before:
+  hooks:
+    - make web
+
 builds:
   - id: angry-bear
     main: ./cmd/angry-bear/

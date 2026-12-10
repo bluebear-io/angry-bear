@@ -4,7 +4,6 @@
 package tui
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,8 +14,10 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/events"
 	"github.com/bluebear-io/angry-bear/internal/scanner"
 	"github.com/bluebear-io/angry-bear/internal/state"
+	"github.com/bluebear-io/angry-bear/internal/workspace"
 )
 
 // loadedSkillsUpdatedMsg is pushed when the state directory changes.
@@ -185,7 +186,7 @@ func (a App) Init() tea.Cmd {
 		cmds = append(cmds, watchStateDir(a.stateDir))
 		// Watch global events.log for real-time updates
 		home, _ := os.UserHomeDir()
-		eventsLog := filepath.Join(home, ".angry-bear", "events.log")
+		eventsLog := events.LogPath(home)
 		cmds = append(cmds, watchEventsLog(eventsLog))
 	}
 	if len(cmds) == 0 {
@@ -284,7 +285,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.dashboard.logScroll.Cursor = len(a.dashboard.eventLines) - 1
 		}
 		home, _ := os.UserHomeDir()
-		eventsLog := filepath.Join(home, ".angry-bear", "events.log")
+		eventsLog := events.LogPath(home)
 		return a, watchEventsLog(eventsLog)
 
 	case tea.WindowSizeMsg:
@@ -575,33 +576,8 @@ func (a App) helpBar() string {
 // When level is "project", it writes alongside the enforcement config file.
 func saveGlobalConfig(cfg *engine.GlobalConfig, level string, enforcementConfigPath string) tea.Cmd {
 	return func() tea.Msg {
-		var configPath string
-		if level == "global" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return saveResultMsg{err: fmt.Errorf("getting home dir: %w", err)}
-			}
-			dir := filepath.Join(home, ".angry-bear")
-			err = os.MkdirAll(dir, 0o755)
-			if err != nil {
-				return saveResultMsg{err: fmt.Errorf("creating global config dir: %w", err)}
-			}
-			configPath = filepath.Join(dir, "config.json")
-		} else {
-			// Project level: config.json sits alongside skill_enforcement.json
-			dir := filepath.Dir(enforcementConfigPath)
-			configPath = filepath.Join(dir, "config.json")
-		}
-
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return saveResultMsg{err: err}
-		}
-		err = os.WriteFile(configPath, data, 0o644)
-		if err != nil {
-			return saveResultMsg{err: err}
-		}
-		return saveResultMsg{err: nil}
+		p := &workspace.Project{ConfigPath: enforcementConfigPath}
+		return saveResultMsg{err: workspace.SaveSettings(p, cfg, level)}
 	}
 }
 
@@ -621,15 +597,7 @@ func savePreferredPath(repoConfigDir string, path string) tea.Cmd {
 // Deduplicates rules before writing to prevent duplicate entries.
 func saveConfig(cfg engine.Config, path string) tea.Cmd {
 	return func() tea.Msg {
-		engine.DeduplicateRules(&cfg)
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return saveResultMsg{err: err}
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			return saveResultMsg{err: err}
-		}
-		return saveResultMsg{err: nil}
+		return saveResultMsg{err: workspace.SaveRules(&workspace.Project{ConfigPath: path}, cfg)}
 	}
 }
 

@@ -1,11 +1,14 @@
 package judge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +104,7 @@ func TestHookStartsThenAnswersPass(t *testing.T) {
 		t.Fatalf("the first try starts the judge: %+v", d)
 	}
 	j := h.job(t)
-	if len(j.Checkers) != 1 || j.Checkers[0].Aspect.Name != "go: all 2 aspects" || j.Checker != "sonnet" || j.ParentModel != "opus" {
+	if len(j.Checkers) != 1 || j.Checkers[0].Aspect.Name != "go: all 2 aspects" || j.Checker != "claude-sonnet-5-5" || j.ParentModel != "claude-opus-5-5" {
 		t.Errorf("job = %+v", j.Checkers)
 	}
 	diff, _ := os.ReadFile(j.Checkers[0].DiffFile)
@@ -172,6 +175,81 @@ func TestHookRefusalAndFollowUp(t *testing.T) {
 	}
 	if d := h.push(r, "s1"); d.Deny {
 		t.Error("the same command again (the hook's second caller) runs too")
+	}
+}
+
+func TestHookOverrideAllowsAnOpenRefusalAndRecordsIt(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return err }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Project = "acme/widgets"
+	h.push(r, "s1")
+	h.answer(t, blockJSON)
+	d := h.push(r, "s1")
+	if !d.Deny || !strings.HasSuffix(d.Message, "To push anyway, ask the user, then run the same command with `-o angry-bear-override`.") {
+		t.Fatalf("the refusal ends with how to override: %+v", d)
+	}
+	r.commit("after the refusal", map[string]string{"c.go": "package a\n\nfunc C() error { return nil }\n"})
+	cmd := "git push -u origin feat -o angry-bear-override"
+	d = Hook(Input{Session: "s1", Command: cmd, Cwd: r.dir}, h.env())
+	if d.Deny {
+		t.Fatalf("an override allows the push: %+v", d)
+	}
+	if len(h.started) != 1 {
+		t.Errorf("an override starts no run: %d runs", len(h.started))
+	}
+	runs, err := ListRuns(filepath.Join(h.s.StateDir, "runs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o *RunMeta
+	for i := range runs {
+		if runs[i].Override != nil {
+			o = &runs[i]
+		}
+	}
+	if o == nil {
+		t.Fatalf("the override is recorded: %+v", runs)
+	}
+	if o.Project != "acme/widgets" || o.Branch != "feat" || o.Session != "s1" || o.Override.Command != cmd || o.Override.Violations != 1 || o.Started.IsZero() {
+		t.Errorf("override record = %+v %+v", o, o.Override)
+	}
+	j := st(h).Judged(r.dir, "feat")
+	if j == nil || len(j.OpenViolations) != 0 {
+		t.Errorf("the override clears the branch's open refusal: %+v", j)
+	}
+	r.commit("more", map[string]string{"b.go": "package a\n\nfunc B() error { return nil }\n"})
+	d = h.push(r, "s2")
+	if !d.Deny || !strings.Contains(d.Message, "started checking this push (1 files changed since the last judged push") {
+		t.Fatalf("the next push is judged on what is new since the overridden HEAD: %+v", d)
+	}
+	job := h.job(t)
+	if job.FollowUp != nil {
+		t.Errorf("the next push is no follow-up of the overridden refusal: %+v", job.FollowUp)
+	}
+	d = h.push(r, "s1")
+	if !strings.Contains(d.Message, "still checking") {
+		t.Errorf("the overriding session's refusal is cleared too: %+v", d)
+	}
+}
+
+func st(h *hookEnv) *Store { return NewStore(h.s.StateDir) }
+
+func TestHookOverrideStartsNoRunOnANewPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	d := Hook(Input{Session: "s1", Command: "git push --push-option=angry-bear-override", Cwd: r.dir}, h.env())
+	if d.Deny || len(h.started) > 0 {
+		t.Errorf("an override neither waits for nor starts a run: %+v, %d runs", d, len(h.started))
+	}
+	runs, _ := ListRuns(filepath.Join(h.s.StateDir, "runs"))
+	if len(runs) != 1 || runs[0].Override == nil || runs[0].Override.Violations != 0 {
+		t.Errorf("the override is recorded with no violations: %+v", runs)
+	}
+	d = h.push(r, "s1")
+	if d.Deny || len(h.started) > 0 {
+		t.Errorf("the overridden commits are not judged by the next push: %+v, %d runs", d, len(h.started))
 	}
 }
 
@@ -414,5 +492,244 @@ func TestDryRun(t *testing.T) {
 	s.SkillMap = nil
 	if _, err := DryRun(r.dir, base, head, func(string) (Settings, []engine.MatchedRule, error) { return s, nil, nil }); err == nil {
 		t.Error("no skill map is an error")
+	}
+}
+
+func TestDryRunRootOnly(t *testing.T) {
+	r := newRepo(t)
+	base := runGit(t, r.dir, "rev-parse", "HEAD")
+	head := r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n", "go.sum": "x\n"})
+	s := testSettings(t)
+	s.SkillMap = nil
+	rep, err := DryRun(r.dir, base, head, loader(s))
+	if err != nil {
+		t.Fatalf("a repository with instruction files and no skill map: %v", err)
+	}
+	if !rep.RootOnly || rep.Checkers != 0 || rep.Refused {
+		t.Errorf("got report %+v, want a root-only plan with no checkers", rep)
+	}
+	if !reflect.DeepEqual(rep.Files, []string{"AGENTS.md", "a.go"}) || !reflect.DeepEqual(rep.Skipped, []string{"go.sum"}) {
+		t.Errorf("got files %v skipped %v, want AGENTS.md and a.go judged, go.sum skipped", rep.Files, rep.Skipped)
+	}
+	if rep.EstUSD <= 0 {
+		t.Errorf("got estimate %v, want the parent session's", rep.EstUSD)
+	}
+}
+
+func TestHookSkippedRepoAllowsPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Skipped = true
+	if d := h.push(r, "s"); d.Deny || len(h.started) > 0 {
+		t.Errorf("got %+v with %d runs, want an allow and none", d, len(h.started))
+	}
+}
+
+func TestRunRecordsTheProjectOfItsPush(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n\nfunc A() error { return nil }\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.Project = "acme/widgets"
+	h.s.ContextPicks = []string{"docs/gone.md"}
+	h.push(r, "s1")
+	j := h.job(t)
+	st := NewStore(h.s.StateDir)
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: `{"verdict":"pass","violations":[]}`}
+	}}, st)
+
+	meta, _, err := ReadRun(filepath.Join(h.s.StateDir, "runs"), j.RunID)
+	if err != nil {
+		t.Fatalf("reading run: %v", err)
+	}
+	if meta.Project != "acme/widgets" {
+		t.Errorf("got run project %q, want acme/widgets", meta.Project)
+	}
+	if !reflect.DeepEqual(meta.ContextMissing, []string{"docs/gone.md"}) {
+		t.Errorf("got run context missing %v, want [docs/gone.md]", meta.ContextMissing)
+	}
+	if meta.CheckerModel != "claude-sonnet-5-5" || meta.ParentModel != "claude-opus-5-5" || meta.CheckerEffort != "low" || meta.ParentEffort != "high" {
+		t.Errorf("got checker %q %q and parent %q %q, want claude-sonnet-5-5 low and claude-opus-5-5 high", meta.CheckerModel, meta.CheckerEffort, meta.ParentModel, meta.ParentEffort)
+	}
+}
+
+// numberedLine matches a diff line the judge numbered with its line in the
+// new file: "<n> | <+ or space><code>".
+var numberedLine = regexp.MustCompile(`^\s*(\d+) \| [+ ](.*)$`)
+
+func TestHookNumbersDiffLinesByTheNewFile(t *testing.T) {
+	r := newRepo(t)
+	base := "package a\n\nimport \"os\"\n\nfunc A() {\n\tx := 1\n\t_ = x\n}\n\nfunc B() {\n\ty := 2\n\t_ = y\n}\n"
+	r.commit("base", map[string]string{"a.go": base})
+	runGit(t, r.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	changed := strings.Replace(base, "\tx := 1\n", "\tdata, _ := os.ReadFile(\"p\")\n\t_ = data\n", 1)
+	changed = strings.Replace(changed, "\ty := 2\n", "\ty := 3\n", 1)
+	r.commit("code", map[string]string{"a.go": changed})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s1")
+	j := h.job(t)
+
+	fileLines := strings.Split(changed, "\n")
+	for _, patch := range []string{j.Checkers[0].DiffFile, j.Parent.DiffFile} {
+		data, err := os.ReadFile(patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		numbered := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			m := numberedLine.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			numbered++
+			n, _ := strconv.Atoi(m[1])
+			if n < 1 || n > len(fileLines) || fileLines[n-1] != m[2] {
+				t.Errorf("%s: line %q is numbered %d, but a.go:%d is not that code", filepath.Base(patch), m[2], n, n)
+			}
+		}
+		if !strings.Contains(string(data), "data, _ := os.ReadFile") || numbered == 0 {
+			t.Errorf("%s has no numbered new-file lines:\n%s", filepath.Base(patch), data)
+		}
+	}
+}
+
+func TestHookGivesTheParentTheContextAndRecordsMissingPicks(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"CLAUDE.md": "claude rules", "docs/style.md": "style rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.ContextPicks = []string{"docs/style.md", "docs/gone.md"}
+	h.push(r, "s")
+	j := h.job(t)
+	want := []ContextFile{{Path: "CLAUDE.md", Text: "claude rules"}, {Path: "docs/style.md", Text: "style rules"}}
+	if !reflect.DeepEqual(j.Parent.Context, want) {
+		t.Errorf("got parent context %+v, want %+v", j.Parent.Context, want)
+	}
+	if !reflect.DeepEqual(j.ContextMissing, []string{"docs/gone.md"}) {
+		t.Errorf("got missing %v, want [docs/gone.md]", j.ContextMissing)
+	}
+}
+
+func TestHookDeniesContextOverTheCap(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": strings.Repeat("a", MaxContextBytes+1), "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "AGENTS.md") || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want a refusal naming AGENTS.md and no job", d, len(h.started))
+	}
+}
+
+func TestHookRejudgesWhenOnlyTheContextChanged(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"CLAUDE.md": "claude rules v1", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.push(r, "s")
+	h.answer(t, `{"verdict":"pass","violations":[]}`)
+	err := os.WriteFile(filepath.Join(r.dir, "CLAUDE.md"), []byte("claude rules v2"), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "started checking") || len(h.started) != 2 {
+		t.Fatalf("got %+v (started %d), want a new judging, not the cached pass", d, len(h.started))
+	}
+	if got := h.job(t).Parent.Context; len(got) != 1 || got[0].Text != "claude rules v2" {
+		t.Errorf("got parent context %+v, want the changed CLAUDE.md", got)
+	}
+}
+
+func TestPreNoMappingWithContextStartsRootOnly(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "root judge only: no files are mapped to skills") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want a root-only judging started", d, len(h.started))
+	}
+	j := h.job(t)
+	if !j.RootOnly || len(j.Checkers) != 0 {
+		t.Errorf("got root_only %v with %d checkers, want a root-only job with none", j.RootOnly, len(j.Checkers))
+	}
+	if got := filePaths(j.Parent.Files); !reflect.DeepEqual(got, []string{"AGENTS.md", "a.go"}) {
+		t.Errorf("got parent files %v, want every changed file", got)
+	}
+	if len(j.Parent.Context) != 1 || j.Parent.Context[0].Text != "agent rules" {
+		t.Errorf("got parent context %+v, want AGENTS.md", j.Parent.Context)
+	}
+	if j.EstUSD != j.ParentUSD {
+		t.Errorf("got estimate $%g, want one parent session ($%g)", j.EstUSD, j.ParentUSD)
+	}
+}
+
+func TestPreNoMappingNoContextAllows(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	if d := h.push(r, "s"); d.Deny || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want the push allowed unjudged", d, len(h.started))
+	}
+}
+
+func TestPreWithMappingStillRunsCheckers(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{"AGENTS.md": "agent rules", "a.go": "package a\n"})
+	h := &hookEnv{s: testSettings(t)}
+	d := h.push(r, "s")
+	if !d.Deny || strings.Contains(d.Message, "root judge only") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want checkers started", d, len(h.started))
+	}
+	j := h.job(t)
+	if j.RootOnly || len(j.Checkers) == 0 {
+		t.Errorf("got root_only %v with %d checkers, want checkers", j.RootOnly, len(j.Checkers))
+	}
+	if len(j.Parent.Context) != 1 || j.Parent.Context[0].Text != "agent rules" {
+		t.Errorf("got parent context %+v, want AGENTS.md", j.Parent.Context)
+	}
+}
+
+func TestRootOnlySkipsLockAndGeneratedFiles(t *testing.T) {
+	r := newRepo(t)
+	r.commit("code", map[string]string{
+		"AGENTS.md":         "agent rules",
+		"package-lock.json": strings.Repeat("{}\n", DefaultMaxDiffBytes/3+1),
+		".gitattributes":    "gen/*.go linguist-generated\n",
+		"gen/api.go":        "package gen\n",
+		"vendor/x/x.go":     "package x\n",
+		"a.go":              "package a\n",
+	})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if !d.Deny || !strings.Contains(d.Message, "root judge only") || len(h.started) != 1 {
+		t.Fatalf("got %+v (started %d), want a root-only judging started", d, len(h.started))
+	}
+	if !strings.Contains(d.Message, "package-lock.json") {
+		t.Errorf("got start message %q, want it to name the skipped lockfile", d.Message)
+	}
+	j := h.job(t)
+	got := filePaths(j.Parent.Files)
+	want := []string{".gitattributes", "AGENTS.md", "a.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got judged files %v, want %v", got, want)
+	}
+	wantSkipped := []string{"gen/api.go", "package-lock.json", "vendor/x/x.go"}
+	if !reflect.DeepEqual(j.SkippedFiles, wantSkipped) {
+		t.Errorf("got skipped %v, want %v", j.SkippedFiles, wantSkipped)
+	}
+}
+
+func TestRootOnlyAllowsAPushOfOnlySkippedFiles(t *testing.T) {
+	r := newRepo(t)
+	r.commit("rules", map[string]string{"AGENTS.md": "agent rules"})
+	runGit(t, r.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	r.commit("deps", map[string]string{"go.sum": "x v1 h1:abc\n"})
+	h := &hookEnv{s: testSettings(t)}
+	h.s.SkillMap = nil
+	d := h.push(r, "s")
+	if d.Deny || len(h.started) != 0 {
+		t.Errorf("got %+v (started %d), want a lockfile-only push allowed", d, len(h.started))
 	}
 }

@@ -56,7 +56,7 @@ func TestStoreRefusalsAndWarnings(t *testing.T) {
 func TestPrompts(t *testing.T) {
 	c := Checker{Skill: "go", Aspect: Aspect{Skill: "go", Name: "go: Wrap", Text: "Wrap every error."}, Files: []File{{Path: "a.go"}}, DiffFile: "/s/change.patch", Plans: []string{"/r/docs/p.md"}}
 	p := CheckerPrompt("POLICY", "/r", c, nil)
-	for _, want := range []string{`"go: Wrap"`, "Wrap every error.", "- a.go", "/s/change.patch", "targeted reads", "POLICY", "Plans and specs (/r/docs/p.md)"} {
+	for _, want := range []string{`"go: Wrap"`, "Wrap every error.", "- a.go", "/s/change.patch", "targeted reads", "POLICY", "Plans and specs (/r/docs/p.md)", LineNumbers} {
 		if !strings.Contains(p, want) {
 			t.Errorf("checker prompt lacks %q", want)
 		}
@@ -65,9 +65,9 @@ func TestPrompts(t *testing.T) {
 	if !strings.Contains(fu, "Judge only the lines the delta adds") || !strings.Contains(fu, NoNewHunting) {
 		t.Error("a follow-up checker judges only the delta, with no new hunting")
 	}
-	in := ParentInput{Policy: "POLICY", Top: "/r", Principles: []Principle{{Skill: "go", Text: "Keep it simple."}}, ClaudeMd: "CLAUDE RULES", Files: []File{{Path: "a.go", Skills: []string{"go"}}}, DiffFile: "/s/all.patch", Ported: &Ported{Files: []string{"b.go"}, Source: "src a..b"}}
+	in := ParentInput{Policy: "POLICY", Top: "/r", Principles: []Principle{{Skill: "go", Text: "Keep it simple."}}, Context: []ContextFile{{Path: "CLAUDE.md", Text: "CLAUDE RULES"}, {Path: "docs/style.md", Text: "STYLE RULES"}}, Files: []File{{Path: "a.go", Skills: []string{"go"}}}, DiffFile: "/s/all.patch", Ported: &Ported{Files: []string{"b.go"}, Source: "src a..b"}}
 	pp := ParentPrompt(in, []Violation{{File: "a.go", Skill: "go", Rule: "wrap", Why: "bare", Aspect: "go: Wrap"}}, &FollowUp{Violations: []Violation{{File: "old.go", Why: "was bad"}}, DeltaFile: "/s/delta.patch"})
-	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "CLAUDE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`} {
+	for _, want := range []string{"[go: Wrap]", "(block)", "### go\nKeep it simple.", "### CLAUDE.md\nCLAUDE RULES", "### docs/style.md\nSTYLE RULES", "This is a follow-up", "old.go", "Not judged here: b.go", "POLICY", `"ask"`, LineNumbers} {
 		if !strings.Contains(pp, want) {
 			t.Errorf("parent prompt lacks %q", want)
 		}
@@ -90,7 +90,7 @@ func TestPrompts(t *testing.T) {
 func newJob(t *testing.T, checkers int) (*Job, *Store) {
 	t.Helper()
 	st := NewStore(t.TempDir())
-	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "sonnet", ParentModel: "opus",
+	j := &Job{Top: t.TempDir(), Session: "s", Concurrency: 6, Checker: "claude-sonnet-5-5", ParentModel: "claude-opus-5-5", CheckerEffort: "low", ParentEffort: "high",
 		VerdictFile: filepath.Join(st.Dir, "verdict.json"), LockFile: filepath.Join(st.Dir, "lock"),
 		CheckerUSD: 0.2, ParentUSD: 0.4, Parent: ParentInput{Policy: DefaultSeverityPolicy}}
 	for i := 0; i < checkers; i++ {
@@ -121,7 +121,7 @@ func readVerdict(t *testing.T, path string) Verdict {
 func TestRunJobCheckersThenParent(t *testing.T) {
 	j, st := newJob(t, 2)
 	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
-		if req.Model == "opus" {
+		if req.Model == "claude-opus-5-5" {
 			if !strings.Contains(req.Prompt, "bare error") {
 				return SessionResult{Text: "the parent never saw the findings"}
 			}
@@ -134,13 +134,26 @@ func TestRunJobCheckersThenParent(t *testing.T) {
 	if v.Verdict != "fail" || len(v.Violations) != 1 {
 		t.Errorf("the parent's verdict is written: %+v", v)
 	}
-	if len(r.calls) != 3 || r.calls[2].Model != "opus" {
+	if len(r.calls) != 3 || r.calls[2].Model != "claude-opus-5-5" {
 		t.Errorf("two checkers, then the parent: %d calls", len(r.calls))
+	}
+	for i, c := range r.calls {
+		want := "low"
+		if c.Model == "claude-opus-5-5" {
+			want = "high"
+		}
+		if c.Effort != want {
+			t.Errorf("call %d (%s) has effort %q, want %q", i, c.Model, c.Effort, want)
+		}
 	}
 	if _, err := os.Stat(j.LockFile); !os.IsNotExist(err) {
 		t.Error("the lock is released")
 	}
-	if c := AverageCosts(st.path("judge.log")); c.Checker < 0.199 || c.Parent < 0.399 {
+	c, err := AverageCosts(st.path("judge.log"), "claude-sonnet-5-5", "low", "claude-opus-5-5", "high")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Checker < 0.199 || c.Parent < 0.399 {
 		t.Errorf("each session's cost is logged: %+v", c)
 	}
 }
@@ -159,7 +172,7 @@ func TestRunJobUnreadableChecker(t *testing.T) {
 		t.Errorf("an unreadable checker makes an error verdict naming it: %+v", v)
 	}
 	for _, c := range r.calls {
-		if c.Model == "opus" {
+		if c.Model == "claude-opus-5-5" {
 			t.Error("the parent is not run")
 		}
 	}
@@ -168,7 +181,7 @@ func TestRunJobUnreadableChecker(t *testing.T) {
 func TestRunJobParentUnreadable(t *testing.T) {
 	j, st := newJob(t, 1)
 	RunJob(context.Background(), j, &fakeRunner{answer: func(req SessionRequest) SessionResult {
-		if req.Model == "opus" {
+		if req.Model == "claude-opus-5-5" {
 			return SessionResult{Text: "no"}
 		}
 		return SessionResult{Text: passJSON}
@@ -193,6 +206,25 @@ func TestRunJobConcurrency(t *testing.T) {
 	}
 	if v := readVerdict(t, j.VerdictFile); v.Verdict != "pass" {
 		t.Errorf("verdict = %+v", v)
+	}
+}
+
+func TestRunJobFirstRunOnAModelIsNotWaste(t *testing.T) {
+	j, st := newJob(t, 3)
+	j.Checker, j.ParentModel, j.CheckerEffort, j.ParentEffort = "claude-opus-5-5", "claude-opus-5-5", "medium", "medium"
+	costs, err := AverageCosts(st.path("judge.log"), j.Checker, j.CheckerEffort, j.ParentModel, j.ParentEffort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.CheckerUSD, j.ParentUSD, j.EstUSD = costs.Checker, costs.Parent, EstimateUSD(j.Checkers, costs)
+	spent := []float64{0.43, 0.43, 0.47}
+	var n int32
+	r := &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: passJSON, CostUSD: cost(spent[atomic.AddInt32(&n, 1)%3])}
+	}}
+	RunJob(context.Background(), j, r, st)
+	if v := readVerdict(t, j.VerdictFile); v.Verdict != "pass" {
+		t.Errorf("checkers costing what an Opus 5.5 checker costs, with none logged yet, are not waste: %+v", v)
 	}
 }
 
@@ -245,5 +277,44 @@ func TestRunJobFile(t *testing.T) {
 	}
 	if RunJobFile(context.Background(), path, nil, st) == nil {
 		t.Error("a missing job is an error")
+	}
+}
+
+func TestRunJobRootOnlyVerdict(t *testing.T) {
+	j, st := newJob(t, 0)
+	j.RootOnly = true
+	j.Parent.Context = []ContextFile{{Path: "AGENTS.md", Text: "AGENT RULES"}}
+	j.Parent.Files = []File{{Path: "a.go"}}
+	r := &fakeRunner{answer: func(req SessionRequest) SessionResult {
+		if !strings.Contains(req.Prompt, "AGENT RULES") || strings.Contains(req.Prompt, "checkers' findings") {
+			return SessionResult{Text: "the root-only prompt is wrong"}
+		}
+		return SessionResult{Text: `{"verdict":"fail","violations":[{"file":"a.go","line":1,"skill":"AGENTS.md","rule":"r","why":"w","evidence":"e","severity":"block"}]}`, CostUSD: cost(0.4)}
+	}}
+	RunJob(context.Background(), j, r, st)
+	v := readVerdict(t, j.VerdictFile)
+	if blocks, _ := Decide(&v); v.Verdict != "fail" || len(blocks) != 1 || blocks[0].Skill != "AGENTS.md" {
+		t.Errorf("got %+v, want the parent's refusal", v)
+	}
+	if len(r.calls) != 1 || r.calls[0].Model != "claude-opus-5-5" {
+		t.Errorf("got %d calls, want only the parent", len(r.calls))
+	}
+	meta, _, err := ReadRun(filepath.Join(st.Dir, "runs"), j.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !meta.RootOnly {
+		t.Error("the run is recorded as root-only")
+	}
+}
+
+func TestRunJobRootOnlyWasteGuard(t *testing.T) {
+	j, st := newJob(t, 0)
+	j.RootOnly = true
+	RunJob(context.Background(), j, &fakeRunner{answer: func(SessionRequest) SessionResult {
+		return SessionResult{Text: passJSON, CostUSD: cost(OneCheckerWasteFactor*j.ParentUSD + 0.01)}
+	}}, st)
+	if v := readVerdict(t, j.VerdictFile); v.Verdict != "error" || !strings.Contains(v.Message, "stopped for waste") {
+		t.Errorf("got %+v, want the parent far over its estimate stopped for waste", v)
 	}
 }

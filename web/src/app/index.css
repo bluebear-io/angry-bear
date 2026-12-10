@@ -1,0 +1,439 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Radix state attributes exposed as variants, as shadcn's tailwind.css defines them. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+/* The judge flow's motion. A wire's dashes move along it, one period of its 8 4 dash
+   array per cycle; a running node pulses; a new speech bubble pops in; a refusal shakes. */
+@theme {
+  --animate-dash-flow: dash-flow 0.6s linear infinite;
+  --animate-flow-pulse: flow-pulse 1.4s infinite;
+  --animate-bubble-pop: bubble-pop 0.25s ease-out;
+  --animate-verdict-shake: verdict-shake 0.4s ease-in-out 2;
+
+  @keyframes dash-flow {
+    to {
+      stroke-dashoffset: -12;
+    }
+  }
+
+  @keyframes flow-pulse {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--flow-active) 55%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 12px color-mix(in oklab, var(--flow-active) 0%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--flow-active) 0%, transparent);
+    }
+  }
+
+  @keyframes bubble-pop {
+    0% {
+      transform: scale(0.6) translateY(6px);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1) translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes verdict-shake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    25% {
+      transform: translateX(-4px);
+    }
+    75% {
+      transform: translateX(4px);
+    }
+  }
+}
+
+/* The blue bear's motion. Level motions loop; reactions play once and end on animationend. */
+@theme {
+  --animate-bear-breathe: bear-breathe 4s ease-in-out infinite;
+  --animate-bear-sulk: bear-sulk 3s ease-in-out infinite;
+  --animate-bear-huff: bear-huff 1.2s ease-in-out infinite;
+  --animate-bear-shake: bear-shake 0.25s linear infinite;
+  --animate-bear-glow: bear-glow 1s ease-in-out infinite;
+  --animate-bear-steam: bear-steam 1.4s ease-out infinite;
+  --animate-bear-stomp: bear-stomp 0.9s ease-out 1;
+  --animate-bear-celebrate: bear-celebrate 1.6s ease-in-out 1;
+  --animate-bear-sparkle: bear-sparkle 0.8s ease-in-out 2;
+
+  @keyframes bear-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.03);
+    }
+  }
+
+  @keyframes bear-sulk {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    50% {
+      transform: rotate(-3deg);
+    }
+  }
+
+  @keyframes bear-huff {
+    0%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    50% {
+      transform: translateY(1px) scale(1.05, 0.97);
+    }
+  }
+
+  @keyframes bear-shake {
+    0%,
+    100% {
+      transform: translateX(0) rotate(0deg);
+    }
+    25% {
+      transform: translateX(-2px) rotate(-2deg);
+    }
+    75% {
+      transform: translateX(2px) rotate(2deg);
+    }
+  }
+
+  @keyframes bear-glow {
+    0%,
+    100% {
+      filter: drop-shadow(0 0 4px var(--bear-glow));
+    }
+    50% {
+      filter: drop-shadow(0 0 14px var(--bear-glow));
+    }
+  }
+
+  @keyframes bear-steam {
+    0% {
+      opacity: 0;
+      transform: translateY(0) scale(0.6);
+    }
+    30% {
+      opacity: 0.9;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-14px) scale(1.3);
+    }
+  }
+
+  @keyframes bear-stomp {
+    0%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    20% {
+      transform: translateY(-8%) scale(0.97, 1.04);
+    }
+    37% {
+      transform: translateY(2%) scale(1.08, 0.9);
+    }
+    50% {
+      transform: translateY(0) scale(0.98, 1.02);
+    }
+    60%,
+    80% {
+      transform: translateX(-6%) rotate(-4deg);
+    }
+    70%,
+    90% {
+      transform: translateX(6%) rotate(4deg);
+    }
+  }
+
+  @keyframes bear-celebrate {
+    0%,
+    100% {
+      transform: translateY(0) rotate(0deg);
+    }
+    20% {
+      transform: translateY(-10%) rotate(-8deg);
+    }
+    40% {
+      transform: translateY(0) rotate(8deg);
+    }
+    60% {
+      transform: translateY(-10%) rotate(-8deg);
+    }
+    80% {
+      transform: translateY(0) rotate(6deg);
+    }
+  }
+
+  @keyframes bear-sparkle {
+    0%,
+    100% {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.2);
+    }
+  }
+}
+
+/* ============================================================
+   Semantic tokens, exposed as Tailwind utilities (bg-primary,
+   text-muted-foreground, border-border, ...). Components use
+   these, never the raw primitives below.
+   ============================================================ */
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Inter Variable', sans-serif;
+  --color-page-canvas: var(--page-canvas);
+  --color-row-selected: var(--row-selected);
+  --color-skeleton: var(--skeleton);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-severity-critical: var(--severity-critical);
+  --color-severity-high: var(--severity-high);
+  --color-severity-medium: var(--severity-medium);
+  --color-severity-low: var(--severity-low);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-severity-critical-soft: var(--severity-critical-soft);
+  --color-severity-critical-deep: var(--severity-critical-deep);
+  --color-severity-high-soft: var(--severity-high-soft);
+  --color-severity-high-deep: var(--severity-high-deep);
+  --color-severity-medium-soft: var(--severity-medium-soft);
+  --color-severity-medium-deep: var(--severity-medium-deep);
+  --color-success-soft: var(--success-soft);
+  --color-bubble: var(--bubble);
+  --color-bubble-foreground: var(--bubble-foreground);
+  --color-flow-active: var(--flow-active);
+  --color-flow-done: var(--flow-done);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-bear-blue-100: var(--bear-blue-100);
+  --color-bear-blue-200: var(--bear-blue-200);
+  --color-bear-blue-300: var(--bear-blue-300);
+  --color-bear-blue-400: var(--bear-blue-400);
+  --color-bear-blue-500: var(--bear-blue-500);
+  --color-bear-blue-600: var(--bear-blue-600);
+  --color-bear-blue-700: var(--bear-blue-700);
+  --color-bear-blue-800: var(--bear-blue-800);
+  --color-bear-blue-900: var(--bear-blue-900);
+  --color-bear-cheek: var(--bear-cheek);
+  --color-bear-steam: var(--bear-steam);
+  --color-bear-sparkle: var(--bear-sparkle);
+  --color-bear-glow: var(--bear-glow);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ============================================================
+   Primitive tokens. Plain CSS variables, so Tailwind does not
+   turn them into utilities.
+   ============================================================ */
+:root {
+  --brand-400: oklch(0.707 0.165 254.624);
+
+  --neutral-50: oklch(0.985 0 0);
+  --neutral-950: oklch(0.145 0 0);
+
+  --red-500: oklch(0.704 0.191 22.216);
+  --orange-500: oklch(0.705 0.213 47.604);
+  --amber-500: oklch(0.769 0.188 70.08);
+  --green-500: oklch(0.723 0.219 149.579);
+  /* Light and deep steps of the severity hues, for speech bubbles and verdict tags. */
+  --red-200: oklch(0.885 0.062 18.334); /* #FECACA */
+  --red-900: oklch(0.396 0.141 25.723); /* #7F1D1D */
+  --orange-200: oklch(0.901 0.076 70.697); /* #FED7AA */
+  --orange-900: oklch(0.408 0.123 38.172); /* #7C2D12 */
+  --amber-200: oklch(0.924 0.12 95.746); /* #FDE68A */
+  --amber-900: oklch(0.414 0.112 45.904); /* #78350F */
+  --green-200: oklch(0.925 0.084 155.995); /* #BBF7D0 */
+  --blue-500: oklch(0.623 0.214 259.815); /* #3B82F6 */
+  --yellow-500: oklch(0.795 0.184 86.047);
+
+  --warm-0: oklch(0.999 0.007 106.5); /* #FFFFFA */
+  --warm-400: oklch(0.756 0.014 97.5); /* #B2B0A6 */
+  --warm-600: oklch(0.413 0.007 84.6); /* #4D4B47 */
+  --warm-700: oklch(0.353 0.006 78.3); /* #3D3B38 */
+  --warm-750: oklch(0.345 0.005 91.5); /* #3A3936 */
+  --warm-800: oklch(0.317 0.005 91.6); /* #33322F */
+  --warm-850: oklch(0.289 0.004 84.6); /* #2C2B29 */
+  --warm-900: oklch(0.268 0.004 106.6); /* #262624 */
+  --warm-925: oklch(0.217 0.004 106.7); /* #1A1A18 */
+  --focus-blue: oklch(0.758 0.069 252.1); /* #91B4DC */
+
+  /* The blue bear's fur, from light highlight to deep shadow. */
+  --bear-blue-100: oklch(0.95 0.03 250);
+  --bear-blue-200: oklch(0.89 0.06 250);
+  --bear-blue-300: oklch(0.81 0.1 252);
+  --bear-blue-400: oklch(0.72 0.14 254);
+  --bear-blue-500: oklch(0.62 0.18 257);
+  --bear-blue-600: oklch(0.53 0.17 259);
+  --bear-blue-700: oklch(0.45 0.15 261);
+  --bear-blue-800: oklch(0.37 0.12 262);
+  --bear-blue-900: oklch(0.29 0.09 263);
+
+  /* The bear's moods: flushed cheeks, steam, celebration sparkles and the furious glow. */
+  --bear-cheek: oklch(0.68 0.19 18);
+  --bear-steam: oklch(0.93 0.01 250);
+  --bear-sparkle: oklch(0.88 0.17 92);
+  --bear-glow: oklch(0.63 0.24 27);
+
+  --radius: 0.625rem;
+}
+
+/* Semantic mapping. The console is dark only; <html> carries the .dark class. */
+:root,
+.dark {
+  --background: var(--warm-900);
+  --foreground: var(--warm-0);
+  --card: var(--warm-900);
+  --card-foreground: var(--warm-0);
+  --popover: var(--warm-900);
+  --popover-foreground: var(--warm-0);
+  --primary: var(--neutral-50);
+  --primary-foreground: var(--neutral-950);
+  --secondary: var(--warm-800);
+  --secondary-foreground: var(--warm-0);
+  --muted: var(--warm-800);
+  --muted-foreground: var(--warm-400);
+  --accent: var(--warm-800);
+  --accent-foreground: var(--warm-0);
+  --page-canvas: var(--warm-925);
+  --row-selected: var(--warm-750);
+  --skeleton: var(--warm-800);
+  --destructive: var(--red-500);
+  --severity-critical: var(--red-500);
+  --severity-high: var(--orange-500);
+  --severity-medium: var(--amber-500);
+  --severity-low: var(--brand-400);
+  --success: var(--green-500);
+  --warning: var(--yellow-500);
+  --severity-critical-soft: var(--red-200);
+  --severity-critical-deep: var(--red-900);
+  --severity-high-soft: var(--orange-200);
+  --severity-high-deep: var(--orange-900);
+  --severity-medium-soft: var(--amber-200);
+  --severity-medium-deep: var(--amber-900);
+  --success-soft: var(--green-200);
+  /* A judge session's speech bubble: light, with dark text, on the dark canvas. */
+  --bubble: var(--neutral-50);
+  --bubble-foreground: var(--neutral-950);
+  /* A judge flow wire or node at work, and a wire whose work is done. */
+  --flow-active: var(--brand-400);
+  --flow-done: var(--blue-500);
+  --border: var(--warm-700);
+  --border-strong: var(--warm-600);
+  --input: var(--warm-700);
+  --ring: var(--focus-blue);
+  --hover: var(--warm-800);
+  --pressed: var(--warm-800);
+  --table-row-hover-solid: var(--warm-850);
+  --secondary-action-hover: var(--warm-800);
+  --input-hover: var(--warm-600);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+  /* Enabled buttons get a pointer cursor; disabled buttons keep the default. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Drop-down lists always show their scrollbar when content overflows, so every item
+   stays discoverable. */
+.scrollbar-visible {
+  scrollbar-width: auto;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.scrollbar-visible::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scrollbar-visible::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-visible::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius);
+}

@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+const findingPrefix = "FINDING:"
 
 // Severities of a violation.
 const (
@@ -37,10 +40,51 @@ type Verdict struct {
 	Seconds    int         `json:"seconds,omitempty"`
 }
 
+// Finding is one progress line a checker prints as it finds a violation.
+type Finding struct {
+	File     string
+	Line     int
+	Severity string
+	Summary  string
+}
+
+// ParseFindingLine reads `FINDING: <file>[:<line>] <severity> <summary>`. A
+// line with a brace is refused, so a finding can never pass for the verdict.
+func ParseFindingLine(line string) (Finding, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), findingPrefix)
+	if !ok || strings.ContainsAny(rest, "{}") {
+		return Finding{}, false
+	}
+	parts := strings.Fields(rest)
+	if len(parts) < 3 {
+		return Finding{}, false
+	}
+	f := Finding{File: parts[0], Severity: parts[1], Summary: strings.Join(parts[2:], " ")}
+	if i := strings.LastIndex(f.File, ":"); i > 0 {
+		if n, err := strconv.Atoi(f.File[i+1:]); err == nil {
+			f.File, f.Line = f.File[:i], n
+		}
+	}
+	return f, true
+}
+
+// afterLastFinding is the text after the last line that starts with FINDING:
+// (the whole text when there is none).
+func afterLastFinding(text string) string {
+	lines := strings.SplitAfter(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), findingPrefix) {
+			return strings.Join(lines[i+1:], "")
+		}
+	}
+	return text
+}
+
 // ParseVerdict reads a verdict object from a session's answer text: the first
-// `{` to the last `}`. It returns nil when there is none or it is not a
-// pass / fail verdict.
+// `{` to the last `}` after the last FINDING: line. It returns nil when there
+// is none or it is not a pass / fail verdict.
 func ParseVerdict(text string) *Verdict {
+	text = afterLastFinding(text)
 	start := strings.Index(text, "{")
 	end := strings.LastIndex(text, "}")
 	if start < 0 || end <= start {
@@ -59,9 +103,9 @@ func ParseVerdict(text string) *Verdict {
 	return &Verdict{Verdict: raw.Verdict, Violations: *raw.Violations}
 }
 
-// refuses reports whether a violation refuses the push: an "ask" does; any
+// Refuses reports whether a violation refuses the push: an "ask" does; any
 // other not marked "warn" does only with its evidence.
-func refuses(v Violation) bool {
+func Refuses(v Violation) bool {
 	if v.Severity == SeverityAsk {
 		return true
 	}
@@ -72,7 +116,7 @@ func refuses(v Violation) bool {
 // only warns.
 func Decide(v *Verdict) (blocks, warns []Violation) {
 	for _, x := range v.Violations {
-		if refuses(x) {
+		if Refuses(x) {
 			blocks = append(blocks, x)
 		} else {
 			warns = append(warns, x)
@@ -127,8 +171,13 @@ func RefusalMessage(blocks []Violation) string {
 	if len(fixes) > 0 {
 		parts = append(parts, "Commit judge: FAIL. The push breaks these skill rules; fix them, then push again:\n"+violationLines(fixes))
 	}
+	parts = append(parts, OverrideHint)
 	return strings.Join(parts, "\n\n")
 }
+
+// OverrideHint closes every refusal: the agent may override only after the
+// user agrees.
+const OverrideHint = "To push anyway, ask the user, then run the same command with `-o " + OverrideOption + "`."
 
 // WarningsText is the text that hands the agent the warnings of a push.
 func WarningsText(warns []Violation) string {
@@ -136,10 +185,12 @@ func WarningsText(warns []Violation) string {
 }
 
 // VerdictKey is the key of a verdict: this exact change, its files, these
-// versions of its skills and, on a follow-up, the violations it checks.
-func VerdictKey(top, diff string, files []File, skillText []string, previous []Violation) string {
+// versions of its skills and of the root judge's instruction files and, on a
+// follow-up, the violations it checks.
+func VerdictKey(top, diff string, files []File, skillText []string, instructions []ContextFile, previous []Violation) string {
 	fj, _ := json.Marshal(files)
-	parts := append([]string{"push", top, diff, string(fj)}, skillText...)
+	cj, _ := json.Marshal(instructions)
+	parts := append([]string{"push", top, diff, string(fj), string(cj)}, skillText...)
 	if len(previous) > 0 {
 		pj, _ := json.Marshal(previous)
 		parts = append(parts, string(pj))

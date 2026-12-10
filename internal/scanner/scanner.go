@@ -32,7 +32,10 @@ func ScanSkills(paths []string) ([]Skill, error) {
 		}
 
 		// Walk the directory tree looking for skill files.
-		walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		// WalkDir does not follow a symlinked root (e.g. .claude/skills ->
+		// ../.agents/skills); a trailing separator makes it resolve the root
+		// while discovered paths stay under the configured one.
+		walkErr := filepath.WalkDir(filepath.Clean(root)+string(filepath.Separator), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				// Permission error on a subdirectory: skip the subtree silently.
 				if os.IsPermission(err) {

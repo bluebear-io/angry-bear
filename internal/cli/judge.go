@@ -15,6 +15,7 @@ import (
 	"github.com/bluebear-io/angry-bear/internal/adapter"
 	"github.com/bluebear-io/angry-bear/internal/engine"
 	"github.com/bluebear-io/angry-bear/internal/judge"
+	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/spf13/cobra"
 )
 
@@ -49,25 +50,41 @@ everything else is a warning. Off by default: run 'angry-bear judge enable'.`,
 }
 
 // loadJudge loads the judge's settings and the enforcement rules of the
-// repository at top, the same way the enforcement hook loads them.
+// repository at top, the same way the enforcement hook loads them. A skipped
+// repository loads nothing past the skip list.
 func loadJudge(top string) (judge.Settings, []engine.MatchedRule, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("cannot determine home directory: %w", err)
 	}
+	global, err := engine.LoadGlobalDefaultsFrom(home)
+	if err != nil {
+		return judge.Settings{}, nil, fmt.Errorf("loading global config: %w", err)
+	}
+	repo := engine.ResolveRepoIdentity(top)
+	key := project.KeyFrom(top, repo)
+	if engine.IsSkipped(global, key) {
+		return judge.Settings{Skipped: true, Project: key}, nil, nil
+	}
 	repoConfigDir := ""
-	if repo := engine.ResolveRepoIdentity(top); repo != nil {
+	if repo != nil {
 		repoConfigDir = engine.RepoConfigDir(home, repo)
 	}
 	rules, err := engine.LoadMergedConfig(top, repoConfigDir)
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading rules: %w", err)
 	}
-	cfg, err := engine.LoadGlobalConfigFromDir(repoConfigDir)
+	cfg, err := engine.LoadGlobalConfigFromDirWith(home, repoConfigDir)
 	if err != nil {
 		return judge.Settings{}, nil, fmt.Errorf("loading config: %w", err)
 	}
-	return judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths), rules, nil
+	s, err := judge.Resolve(cfg.Judge, home, top, cfg.SkillPaths)
+	if err != nil {
+		return judge.Settings{}, nil, err
+	}
+	s.Project = key
+	s.ContextPicks = engine.ContextPicks(global, key)
+	return s, rules, nil
 }
 
 // setJudgeEnabled writes judge.enabled into ~/.angry-bear/config.json,
@@ -78,29 +95,18 @@ func setJudgeEnabled(on bool) (string, error) {
 		return "", fmt.Errorf("cannot determine home directory: %w", err)
 	}
 	path := filepath.Join(home, ".angry-bear", "config.json")
-	cfg := map[string]any{}
-	data, err := os.ReadFile(path)
-	if err == nil {
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return "", fmt.Errorf("parsing %s: %w", path, err)
+	err = engine.UpdateGlobalFile(home, func(cfg map[string]any) {
+		j, _ := cfg["judge"].(map[string]any)
+		if j == nil {
+			j = map[string]any{}
 		}
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("reading %s: %w", path, err)
-	}
-	j, _ := cfg["judge"].(map[string]any)
-	if j == nil {
-		j = map[string]any{}
-	}
-	j["enabled"] = on
-	cfg["judge"] = j
-	out, err := json.MarshalIndent(cfg, "", "  ")
+		j["enabled"] = on
+		cfg["judge"] = j
+	})
 	if err != nil {
-		return "", fmt.Errorf("encoding config: %w", err)
+		return "", fmt.Errorf("updating judge setting: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-	return path, os.WriteFile(path, append(out, '\n'), 0o644)
+	return path, nil
 }
 
 // judgeAdapters are the adapters that host the judge and are present on this
@@ -187,12 +193,16 @@ func runJudgeStatus(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if s.Skipped {
+		fmt.Fprintf(out, "Commit judge: skipped (%s is on the skip list)\n", s.Project)
+		return nil
+	}
 	state := "off"
 	if s.Enabled {
 		state = "on"
 	}
 	fmt.Fprintf(out, "Commit judge: %s\n", state)
-	fmt.Fprintf(out, "  models:      checker %s, parent %s\n", s.CheckerModel, s.ParentModel)
+	fmt.Fprintf(out, "  models:      checker %s (%s effort), parent %s (%s effort)\n", s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
 	fmt.Fprintf(out, "  budget:      %d checkers, $%g per push; %d at once\n", s.MaxCheckers, s.MaxUSD, s.Concurrency)
 	fmt.Fprintf(out, "  state:       %s\n", s.StateDir)
 	if m := judge.NewSkillMap(s, rules); m == nil {

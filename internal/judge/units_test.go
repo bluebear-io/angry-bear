@@ -41,6 +41,43 @@ func TestIsPush(t *testing.T) {
 	}
 }
 
+func TestIsOverride(t *testing.T) {
+	tests := []struct {
+		cmd  string
+		want bool
+	}{
+		{"git push -o angry-bear-override", true},
+		{"git push -oangry-bear-override origin feat", true},
+		{"git push --push-option=angry-bear-override origin feat", true},
+		{"git push --push-option angry-bear-override origin feat", true},
+		{"git push -u -o ci.skip origin feat -o angry-bear-override --force-with-lease", true},
+		{"git push origin feat -o 'angry-bear-override'", true},
+		{"git push -o ci.skip origin feat", false},
+		{"git push origin angry-bear-override", false},
+		{"git push origin feat/angry-bear-override", false},
+		{"git push -o angry-bear-override-later origin feat", false},
+		{"git push --push-option=xangry-bear-override origin feat", false},
+		{`git commit -m "-o angry-bear-override" && git push origin feat`, false},
+		{"git stash push -o angry-bear-override", false},
+		{`git commit -m "use git push -o 'angry-bear-override' to skip" && git push origin feat`, false},
+		{`git commit -m "x; git push -o angry-bear-override " && git push`, false},
+		{"git push -o angry-bear-override origin a && git push origin b", false},
+		{"git push -o angry-bear-override origin a; git push -o angry-bear-override origin b", true},
+		{`git commit -m "fix; done" && git push -o angry-bear-override`, true},
+		{"echo `git push origin b` && git push -o angry-bear-override", false},
+		{`echo "$(git push origin b)" && git push -o angry-bear-override`, false},
+		{"git push -o angry-bear-override && bash -c 'git push origin b'", false},
+		{`git push -o angry-bear-override && sh -c "git push origin b"`, false},
+		{"echo hi", false},
+	}
+	for _, tt := range tests {
+		got := IsOverride(tt.cmd)
+		if got != tt.want {
+			t.Errorf("IsOverride(%q) = %v, want %v", tt.cmd, got, tt.want)
+		}
+	}
+}
+
 func TestPushTarget(t *testing.T) {
 	for _, ok := range []string{"git push", "git push origin", "git push -u origin feat", "git push origin HEAD", "git push origin +feat", "git push origin HEAD:refs/heads/feat"} {
 		if why := PushTarget(ok, "feat"); why != "" {
@@ -318,22 +355,35 @@ func TestEstimateAndBudget(t *testing.T) {
 
 func TestAverageCosts(t *testing.T) {
 	dir := t.TempDir()
-	if got := AverageCosts(filepath.Join(dir, "none")); got.Checker != DefaultCheckerUSD || got.Parent != DefaultParentUSD {
-		t.Errorf("no log: defaults, got %+v", got)
+	got, err := AverageCosts(filepath.Join(dir, "none"), "claude-opus-5-5", "medium", "claude-sonnet-5-5", "medium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Checker <= got.Parent {
+		t.Errorf("no log: each model's own built-in cost, Opus above Sonnet, got %+v", got)
 	}
 	log := filepath.Join(dir, "judge.log")
-	body := `{"model":"sonnet","judge":"a","cost":0.1}
-{"model":"sonnet","judge":"b","cost":0.3}
-{"model":"opus","judge":"parent","cost":1}
+	body := `{"model":"claude-sonnet-5-5","effort":"medium","judge":"a","cost":0.1}
+{"model":"claude-sonnet-5-5","effort":"medium","judge":"b","cost":0.3}
+{"model":"claude-haiku-5-5","effort":"medium","judge":"c","cost":9}
+{"model":"claude-sonnet-5-5","effort":"max","judge":"d","cost":9}
+{"model":"claude-opus-5-5","effort":"medium","judge":"parent","cost":1}
+{"model":"claude-sonnet-5-5","effort":"medium","judge":"parent","cost":9}
 not json
 {"planned":3}
 `
 	if err := os.WriteFile(log, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := AverageCosts(log)
+	got, err = AverageCosts(log, "claude-sonnet-5-5", "medium", "claude-opus-5-5", "medium")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Checker < 0.199 || got.Checker > 0.201 || got.Parent != 1 {
-		t.Errorf("averages = %+v", got)
+		t.Errorf("averages = %+v, want only the chosen model and effort's sessions", got)
+	}
+	if _, err := AverageCosts(log, "sonnet", "medium", "claude-opus-5-5", "medium"); err == nil {
+		t.Error("a model outside the judge's list is rejected")
 	}
 }
 
@@ -384,22 +434,28 @@ func TestDecide(t *testing.T) {
 
 func TestVerdictKey(t *testing.T) {
 	files := []File{{Path: "a.go", Skills: []string{"go"}}}
-	k := VerdictKey("/r", "diff", files, []string{"skill v1"}, nil)
-	if len(k) != 32 || k != VerdictKey("/r", "diff", files, []string{"skill v1"}, nil) {
+	k := VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, nil)
+	if len(k) != 32 || k != VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, nil) {
 		t.Errorf("the same input gives the same key: %s", k)
 	}
-	if k == VerdictKey("/r", "diff", files, []string{"skill v2"}, nil) {
+	if k == VerdictKey("/r", "diff", files, []string{"skill v2"}, nil, nil) {
 		t.Error("another skill text gives another key")
 	}
-	if k == VerdictKey("/r", "diff", files, []string{"skill v1"}, []Violation{{File: "a.go"}}) {
+	if k == VerdictKey("/r", "diff", files, []string{"skill v1"}, nil, []Violation{{File: "a.go"}}) {
 		t.Error("earlier violations give another key")
 	}
 }
 
 func TestResolveDefaults(t *testing.T) {
 	home, top, abs := t.TempDir(), t.TempDir(), t.TempDir()
-	s := Resolve(nil, home, top, []string{".claude/skills", abs})
-	if s.Enabled || s.CheckerModel != "sonnet" || s.ParentModel != "opus" || s.MaxCheckers != 12 || !math.IsInf(s.MaxUSD, 1) || s.MergeUnderLines != math.MaxInt || s.Concurrency != 6 {
+	s, err := Resolve(nil, home, top, []string{".claude/skills", abs})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if s.CheckerModel != "claude-opus-5-5" || s.ParentModel != "claude-opus-5-5" || s.CheckerEffort != "medium" || s.ParentEffort != "medium" {
+		t.Errorf("got models %q/%q and efforts %q/%q, want claude-opus-5-5 and medium", s.CheckerModel, s.ParentModel, s.CheckerEffort, s.ParentEffort)
+	}
+	if s.Enabled || s.MaxCheckers != 12 || !math.IsInf(s.MaxUSD, 1) || s.MergeUnderLines != math.MaxInt || s.Concurrency != 6 {
 		t.Errorf("defaults = %+v", s)
 	}
 	want := []string{filepath.Join(top, ".claude/skills"), abs, filepath.Join(home, ".claude", "skills")}
@@ -410,9 +466,29 @@ func TestResolveDefaults(t *testing.T) {
 		t.Errorf("state dir %s", s.StateDir)
 	}
 	on := true
-	o := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "haiku", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
-	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "haiku" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
+	o, err := Resolve(&engine.JudgeConfig{Enabled: &on, MaxUSD: 1.5, CheckerModel: "claude-haiku-5-5", ParentEffort: "xhigh", SkillDirs: []string{abs}, RequirePlan: &on}, home, top, nil)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if !o.Enabled || o.MaxUSD != 1.5 || o.CheckerModel != "claude-haiku-5-5" || o.ParentEffort != "xhigh" || o.CheckerEffort != "medium" || !reflect.DeepEqual(o.SkillDirs, []string{abs}) || !o.RequirePlan {
 		t.Errorf("overrides = %+v", o)
+	}
+}
+
+func TestResolveRejectsAModelOutsideTheList(t *testing.T) {
+	for _, c := range []engine.JudgeConfig{{CheckerModel: "sonnet"}, {ParentModel: "claude-opus-4"}} {
+		_, err := Resolve(&c, t.TempDir(), "", nil)
+		if err == nil || !strings.Contains(err.Error(), "claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2") {
+			t.Errorf("Resolve(%+v) error = %v, want one naming the allowed models", c, err)
+		}
+	}
+}
+
+func TestResolveRejectsAnUnknownEffort(t *testing.T) {
+	for _, c := range []engine.JudgeConfig{{CheckerEffort: "extreme"}, {ParentEffort: "Medium"}} {
+		if _, err := Resolve(&c, t.TempDir(), "", nil); err == nil || !strings.Contains(err.Error(), "low, medium, high, xhigh, max") {
+			t.Errorf("Resolve(%+v) error = %v, want one naming the allowed efforts", c, err)
+		}
 	}
 }
 
@@ -457,5 +533,42 @@ func TestOneReviewerPerStandard(t *testing.T) {
 	in.PlanSkills = map[string]bool{"go": true, "web": true}
 	if plan, _ := BuildCheckers(in); len(plan) != 2 {
 		t.Errorf("a long plan: one reviewer per standard, got %d", len(plan))
+	}
+}
+
+func TestParseFindingLine(t *testing.T) {
+	tests := []struct {
+		line string
+		want Finding
+		ok   bool
+	}{
+		{"FINDING: internal/a.go:42 high missing test for Parse", Finding{"internal/a.go", 42, "high", "missing test for Parse"}, true},
+		{"FINDING: a.go high x", Finding{"a.go", 0, "high", "x"}, true},
+		{"FINDING: a.go:1 high {\"verdict\":\"fail\"}", Finding{}, false},
+		{"not a finding", Finding{}, false},
+		{"FINDING: a.go", Finding{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := ParseFindingLine(tt.line)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("ParseFindingLine(%q) = %+v, %v; want %+v, %v", tt.line, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestVerdictIgnoresFindingLines(t *testing.T) {
+	final := `{"verdict":"fail","violations":[{"file":"a.go","skill":"s","rule":"r","why":"w","evidence":"e"}]}`
+	findings := "FINDING: a.go:1 high one\nFINDING: b.go:2 warn two\nFINDING: c.go high three\n"
+	if !reflect.DeepEqual(ParseVerdict(final), ParseVerdict(findings+final)) {
+		t.Fatalf("finding lines changed the verdict")
+	}
+	if ParseVerdict(findings+final) == nil {
+		t.Fatal("verdict not parsed")
+	}
+}
+
+func TestFindingWithoutJSONIsNoVerdict(t *testing.T) {
+	if v := ParseVerdict("FINDING: a.go:1 high one\nFINDING: b.go:2 warn two\n"); v != nil {
+		t.Fatalf("got %+v", v)
 	}
 }

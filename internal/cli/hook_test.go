@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/bluebear-io/angry-bear/internal/cli"
 	"github.com/bluebear-io/angry-bear/internal/engine"
+	"github.com/bluebear-io/angry-bear/internal/project"
 	"github.com/bluebear-io/angry-bear/internal/state"
 )
 
@@ -2276,5 +2278,135 @@ func TestHook_ReadToolWithEmptyFilePath(t *testing.T) {
 	skills, _ := mgr.GetInvokedSkills("sess-empty-fp")
 	if len(skills) > 0 {
 		t.Errorf("expected no skills recorded for Read with empty file_path, got: %v", skills)
+	}
+}
+
+// skipProject writes the home's global config so that key is skipped.
+func skipProject(t *testing.T, key string) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SetSkipped(home, key, true); err != nil {
+		t.Fatalf("skipping %s: %v", key, err)
+	}
+}
+
+// recordedProject returns the project the registry holds for key.
+func recordedProject(t *testing.T, key string) (project.Project, bool) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, err := project.List(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range projects {
+		if p.Key == key {
+			return p, true
+		}
+	}
+	return project.Project{}, false
+}
+
+func blockingRepo(t *testing.T, remote string) (dir, key string) {
+	t.Helper()
+	dir = t.TempDir()
+	if remote != "" {
+		initGitRepoHelper(t, dir, remote)
+	}
+	writeEnforcementConfig(t, dir, []engine.Rule{
+		{Tool: "Edit", Path: "**/*.go", Skill: "go-standards", Agent: "*"},
+	})
+	return dir, project.KeyOf(engine.ResolveProjectRoot(dir))
+}
+
+func TestHookSkippedProjectAllowsAndRecordsNothing(t *testing.T) {
+	t.Parallel()
+	dir, key := blockingRepo(t, "git@github.com:skip-org/skipped-repo.git")
+	skipProject(t, key)
+
+	out := runHookExec(t, claudeStdin("sess1", "Edit", filepath.Join(dir, "foo.go"), dir))
+	if strings.Contains(out, "deny") {
+		t.Errorf("got %s, want an allow for a skipped project", out)
+	}
+	if _, ok := recordedProject(t, key); ok {
+		t.Errorf("got a recorded project for skipped %s, want none", key)
+	}
+	home, _ := os.UserHomeDir()
+	if _, err := os.Stat(engine.RepoConfigDir(home, engine.ResolveRepoIdentity(dir))); !os.IsNotExist(err) {
+		t.Errorf("got repo config dir stat err %v, want not exist", err)
+	}
+}
+
+func TestHookRecordsProject(t *testing.T) {
+	t.Parallel()
+	dir, key := blockingRepo(t, "git@github.com:rec-org/recorded-repo.git")
+
+	runHookExec(t, claudeStdin("sess1", "Edit", filepath.Join(dir, "foo.go"), dir))
+	p, ok := recordedProject(t, key)
+	if !ok {
+		t.Fatalf("got no recorded project for %s, want one", key)
+	}
+	if p.LastHook["claude"].IsZero() {
+		t.Errorf("got LastHook %v, want a claude time", p.LastHook)
+	}
+}
+
+func TestHookNoRemoteSkip(t *testing.T) {
+	t.Parallel()
+	dir, key := blockingRepo(t, "")
+	skipProject(t, key)
+
+	out := runHookExec(t, claudeStdin("sess1", "Edit", filepath.Join(dir, "foo.go"), dir))
+	if strings.Contains(out, "deny") {
+		t.Errorf("got %s, want an allow for a skipped project", out)
+	}
+	if _, ok := recordedProject(t, key); ok {
+		t.Errorf("got a recorded project for skipped %s, want none", key)
+	}
+}
+
+func TestHookInWorktreeRecordsWorktreeRoot(t *testing.T) {
+	t.Parallel()
+	main := t.TempDir()
+	initGitRepoHelper(t, main, "git@github.com:wt-org/worktree-repo.git")
+	worktree := filepath.Join(t.TempDir(), "wt")
+	for _, args := range [][]string{
+		{"-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "init"},
+		{"worktree", "add", "-q", worktree},
+	} {
+		out, err := exec.Command("git", append([]string{"-C", main}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sub := filepath.Join(worktree, "web")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	runHookExec(t, claudeStdin("sess1", "Edit", filepath.Join(sub, "foo.go"), sub))
+	p, ok := recordedProject(t, "wt-org/worktree-repo")
+	if !ok {
+		t.Fatal("got no recorded project, want wt-org/worktree-repo")
+	}
+	want, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range p.Roots {
+		resolved, err := filepath.EvalSymlinks(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, resolved)
+	}
+	if !slices.Equal(got, []string{want}) {
+		t.Errorf("got roots %v, want [%s]", p.Roots, worktree)
 	}
 }

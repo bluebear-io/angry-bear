@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/bluebear-io/angry-bear/internal/engine"
 )
 
 // File is a changed file and the skills it falls under.
@@ -27,6 +29,10 @@ type Checker struct {
 	Plans     []string `json:"plans,omitempty"`
 	DiffFile  string   `json:"diff_file,omitempty"`
 	DeltaFile string   `json:"delta_file,omitempty"`
+	// Patch is the run's own copy of DiffFile, a file name in the run dir:
+	// the state dir's patches are rewritten by the next push. Empty in runs
+	// recorded before the judge kept them.
+	Patch string `json:"patch,omitempty"`
 }
 
 // MergedAspect is one aspect holding all of a skill's aspects.
@@ -141,18 +147,29 @@ type Costs struct {
 
 // logRow is a session's log line as far as costs need it.
 type logRow struct {
-	Model string   `json:"model"`
-	Judge string   `json:"judge"`
-	Cost  *float64 `json:"cost"`
+	Model  string   `json:"model"`
+	Effort string   `json:"effort"`
+	Judge  string   `json:"judge"`
+	Cost   *float64 `json:"cost"`
 }
 
 // AverageCosts is the logged average cost of a checker and of a parent (the
-// last 500 of each), or the defaults when the log has none.
-func AverageCosts(logFile string) Costs {
-	costs := Costs{Checker: DefaultCheckerUSD, Parent: DefaultParentUSD}
+// last 500 of each) run at the given model and effort, or the model's
+// built-in session cost when the log has none. Sessions logged before efforts
+// were never match.
+func AverageCosts(logFile, checkerModel, checkerEffort, parentModel, parentEffort string) (Costs, error) {
+	checkerDefault, ok := engine.FindJudgeModel(checkerModel)
+	if !ok {
+		return Costs{}, fmt.Errorf("checker model %q is not a judge model", checkerModel)
+	}
+	parentDefault, ok := engine.FindJudgeModel(parentModel)
+	if !ok {
+		return Costs{}, fmt.Errorf("parent model %q is not a judge model", parentModel)
+	}
+	costs := Costs{Checker: checkerDefault.SessionUSD, Parent: parentDefault.SessionUSD}
 	f, err := os.Open(logFile)
 	if err != nil {
-		return costs
+		return costs, nil
 	}
 	defer f.Close()
 	var checker, parent []float64
@@ -163,9 +180,10 @@ func AverageCosts(logFile string) Costs {
 		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Model == "" || r.Cost == nil {
 			continue
 		}
-		if r.Judge == "parent" {
+		switch {
+		case r.Judge == "parent" && r.Model == parentModel && r.Effort == parentEffort:
 			parent = append(parent, *r.Cost)
-		} else {
+		case r.Judge != "parent" && r.Model == checkerModel && r.Effort == checkerEffort:
 			checker = append(checker, *r.Cost)
 		}
 	}
@@ -175,7 +193,7 @@ func AverageCosts(logFile string) Costs {
 	if avg, ok := lastAverage(parent, 500); ok {
 		costs.Parent = avg
 	}
-	return costs
+	return costs, nil
 }
 
 func lastAverage(xs []float64, n int) (float64, bool) {

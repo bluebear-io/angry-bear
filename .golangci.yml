@@ -11,6 +11,9 @@ linters:
     - unused
     - ineffassign
     - misspell
+  exclusions:
+    paths:
+      - web/node_modules
   settings:
     errcheck:
       exclude-functions:
@@ -37,6 +40,9 @@ formatters:
   enable:
     - gofmt
     - goimports
+  exclusions:
+    paths:
+      - web/node_modules
 
 issues:
   max-issues-per-linter: 0

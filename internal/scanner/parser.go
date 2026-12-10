@@ -116,3 +116,23 @@ func fallbackName(path string) string {
 	ext := filepath.Ext(base)
 	return strings.TrimSuffix(base, ext)
 }
+
+// StripFrontmatter returns a skill file's text without its BOM and YAML
+// frontmatter. A file without a closed frontmatter block is returned whole.
+func StripFrontmatter(data []byte) string {
+	data = bytes.TrimPrefix(data, utf8BOM)
+	content := string(data)
+	if _, ok := extractFrontmatter(data); !ok {
+		return content
+	}
+	trimmed := strings.TrimLeft(content, " \t\r\n")
+	afterOpening := strings.Index(trimmed, "\n") + 1
+	rest := trimmed[afterOpening:]
+	afterClosing := strings.Index(rest, frontmatterDelimiter) + len(frontmatterDelimiter)
+	body := rest[afterClosing:]
+	newline := strings.Index(body, "\n")
+	if newline == -1 {
+		return ""
+	}
+	return body[newline+1:]
+}

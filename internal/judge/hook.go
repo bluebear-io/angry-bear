@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ func Hook(in Input, env Env) Decision {
 	if err != nil {
 		return denyf("Commit judge: cannot read the judge's settings: %v. Fix them, or turn the judge off, then push again.", err)
 	}
-	if !s.Enabled {
+	if !s.Enabled || s.Skipped {
 		return allow()
 	}
 	store := NewStore(s.StateDir)
@@ -74,13 +75,54 @@ func Hook(in Input, env Env) Decision {
 		}
 		return Decision{Context: WarningsText(warns)}
 	}
+	if IsOverride(in.Command) {
+		recordOverride(top, session, in.Command, s, store)
+		return allow()
+	}
 	return pre(top, session, in.Command, s, rules, store, env)
 }
 
+// recordOverride marks the overridden HEAD judged with nothing open (the user
+// accepted it), forgets the branch's refusals, logs the push and records it as
+// a run; a failure is logged and never refuses the push.
+func recordOverride(top, session, command string, s Settings, store *Store) {
+	branch := gitLine(top, "symbolic-ref", "--short", "HEAD")
+	violations := 0
+	if branch != "" {
+		judged := store.Judged(top, branch)
+		if judged != nil {
+			violations = len(judged.OpenViolations)
+		}
+		err := store.RememberJudged(top, branch, gitLine(top, "rev-parse", "HEAD"), nil)
+		if err != nil {
+			store.Log(map[string]any{"top": top, "error": "marking the overridden HEAD judged: " + err.Error()})
+		}
+		store.ForgetBranchRefusals(top, branch)
+	}
+	store.Log(map[string]any{"top": top, "project": s.Project, "branch": branch, "session": session, "command": command, "override": violations})
+	now := store.Now()
+	id, err := NewRunID(now)
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the override is not recorded: " + err.Error()})
+		return
+	}
+	err = RecordOverride(filepath.Join(store.Dir, "runs"), RunMeta{
+		ID: id, Top: top, Project: s.Project, Branch: branch, Session: session, Started: now.UTC(),
+		Override: &Override{Command: command, Violations: violations},
+	})
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the override is not recorded: " + err.Error()})
+	}
+}
+
 func pre(top, session, command string, s Settings, rules []engine.MatchedRule, store *Store, env Env) Decision {
+	ctxFiles, missing, err := LoadContext(top, s.ContextPicks)
+	if err != nil {
+		return denyf("Commit judge: %v.", err)
+	}
 	m := NewSkillMap(s, rules)
-	if m == nil {
-		store.Log(map[string]any{"top": top, "skipped": "no skill map for this repository"})
+	if m == nil && len(ctxFiles) == 0 {
+		store.Log(map[string]any{"top": top, "skipped": "no skill map and no instruction files for this repository"})
 		return allow()
 	}
 	ch, err := PushChange(top, store)
@@ -105,10 +147,16 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 		return denyf("Commit judge: %v.", err)
 	}
 	refusedOpen := judged != nil && len(judged.OpenViolations) > 0
-	if !refusedOpen && editsOfExistingPlans(top, ch.Base, ch.Files, m) {
+	if m != nil && !refusedOpen && editsOfExistingPlans(top, ch.Base, ch.Files, m) {
 		return allow()
 	}
-	files := PushFiles(top, m, ch.Base, ch.Head, ch.Files)
+	var files []File
+	var skipped []string
+	if m == nil {
+		files, skipped = RootOnlyFiles(top, ch.Head, ch.Files)
+	} else {
+		files = PushFiles(top, m, ch.Base, ch.Head, ch.Files)
+	}
 	if len(files) == 0 {
 		// The refused code is still on the branch (its HEAD is an ancestor):
 		// a commit of only unjudged files fixes nothing.
@@ -139,14 +187,26 @@ func pre(top, session, command string, s Settings, rules []engine.MatchedRule, s
 			files = rest
 		}
 	}
-	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, AverageCosts(s.LogFile()))
+	costs, err := AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
+	if err != nil {
+		return denyf("Commit judge: %v; fix the judge settings.", err)
+	}
+	p, err := PlanPush(top, ch.Base, ch.Head, files, m, s, costs)
 	if err != nil {
 		return denyf("Commit judge: %v; run the same command again.", err)
 	}
+	p.Skipped = skipped
 	if p.TooBig != "" {
 		return denyf("Commit judge: %s's change is %d KB, more than one judge can read well (%d KB): split that file.", p.TooBig, p.TooBigSize/1024, s.MaxDiffBytes/1000)
 	}
-	return startOrAnswer(top, session, ch, files, p, ported, s, store, env)
+	return startOrAnswer(top, session, ch, files, p, ported, judgeContext{files: ctxFiles, missing: missing}, s, store, env)
+}
+
+// judgeContext is what the root judge reads besides the change, and the
+// picks it could not find.
+type judgeContext struct {
+	files   []ContextFile
+	missing []string
 }
 
 func filePaths(files []File) []string {
@@ -197,6 +257,68 @@ func PushFiles(top string, m *SkillMap, base, head string, paths []string) []Fil
 	return out
 }
 
+// lockFiles are the base names of dependency lock files.
+var lockFiles = map[string]bool{
+	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "go.sum": true, "Cargo.lock": true,
+	"poetry.lock": true, "uv.lock": true, "Gemfile.lock": true, "composer.lock": true,
+}
+
+// RootOnlyFiles splits the files of a push still at head into those the root
+// judge reads, under no skill, and skipped: lock files, files under a vendor/
+// or node_modules/ folder, and files git attributes mark linguist-generated
+// or -diff. A lock file cannot be split, so judging it would refuse a push
+// that has no way to fit.
+func RootOnlyFiles(top, head string, paths []string) ([]File, []string) {
+	var present []string
+	for _, p := range paths {
+		_, ok := git(top, "cat-file", "-e", head+":"+p)
+		if ok {
+			present = append(present, p)
+		}
+	}
+	generated := generatedPaths(top, present)
+	var files []File
+	var skipped []string
+	for _, p := range present {
+		if lockFiles[path.Base(p)] || vendored(p) || generated[p] {
+			skipped = append(skipped, p)
+			continue
+		}
+		files = append(files, File{Path: p})
+	}
+	return files, skipped
+}
+
+func vendored(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "vendor" || seg == "node_modules" {
+			return true
+		}
+	}
+	return false
+}
+
+// generatedPaths are the paths git attributes mark linguist-generated, or
+// -diff (git shows no diff of them).
+func generatedPaths(top string, paths []string) map[string]bool {
+	out := map[string]bool{}
+	if len(paths) == 0 {
+		return out
+	}
+	text, _ := git(top, append([]string{"check-attr", "linguist-generated", "diff", "--"}, paths...)...)
+	for _, line := range lines(text) {
+		parts := strings.Split(line, ": ")
+		if len(parts) != 3 {
+			continue
+		}
+		p, attr, value := parts[0], parts[1], parts[2]
+		if (attr == "linguist-generated" && (value == "set" || value == "true")) || (attr == "diff" && value == "unset") {
+			out[p] = true
+		}
+	}
+	return out
+}
+
 // PlanChangedText is the text of a file diff's added and removed lines, each
 // without its +/- mark; the file headers are left out.
 func PlanChangedText(fileDiff string) string {
@@ -225,20 +347,29 @@ type PushPlan struct {
 	Costs      Costs
 	TooBig     string
 	TooBigSize int
+	// RootOnly is a plan with no skill map: no checkers, the root judge alone.
+	RootOnly bool
+	// Skipped are the root-only push's files not judged (RootOnlyFiles).
+	Skipped []string
 }
 
 // PlanPush plans the fewest checkers of a push of base..head over files.
+// With no skill map (m nil) it plans none: the run is the root judge's alone.
 func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, costs Costs) (*PushPlan, error) {
 	paths := filePaths(files)
 	diff, ok := git(top, append([]string{"diff", base, head, "--"}, paths...)...)
 	if !ok {
 		return nil, fmt.Errorf("git could not diff %s..%s", base, head)
 	}
-	p := &PushPlan{Diff: diff, ByFile: DiffByFile(diff), Costs: costs, Split: map[string]SkillSplit{}}
+	p := &PushPlan{Diff: diff, ByFile: DiffByFile(diff), Costs: costs, Split: map[string]SkillSplit{}, RootOnly: m == nil}
 	sizeOf := func(path string) int { return len(p.ByFile[path]) }
 	groups, tooBig := GroupsOf(paths, sizeOf, s.MaxDiffBytes)
 	if tooBig != "" {
 		p.TooBig, p.TooBigSize = tooBig, sizeOf(tooBig)
+		return p, nil
+	}
+	if p.RootOnly {
+		p.EstUSD = EstimateUSD(nil, costs)
 		return p, nil
 	}
 	var all []string
@@ -286,16 +417,16 @@ func PlanPush(top, base, head string, files []File, m *SkillMap, s Settings, cos
 	return p, nil
 }
 
-func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, s Settings, store *Store, env Env) Decision {
+func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, ported *Ported, jc judgeContext, s Settings, store *Store, env Env) Decision {
 	refusal := store.Refusal(session, top, ch.Branch)
 	last := store.LastVerdict(session, top)
-	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, nil)
+	contentKey := VerdictKey(top, p.Diff, files, p.SkillText, jc.files, nil)
 	key := contentKey
 	switch {
 	case last != nil && last.ContentKey == contentKey:
 		key = last.VerdictKey
 	case refusal != nil:
-		key = VerdictKey(top, p.Diff, files, p.SkillText, refusal.Violations)
+		key = VerdictKey(top, p.Diff, files, p.SkillText, jc.files, refusal.Violations)
 	}
 	verdictFile := store.path("verdict-" + key + ".json")
 	lockFile := store.path("lock-" + key)
@@ -323,8 +454,12 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 		}
 		return denyf("Commit judge: the judge gave no readable verdict (%s; see %s). Run the same command again to judge it again.", msg, s.LogFile())
 	}
+	against := "the skills"
+	if p.RootOnly {
+		against = "the repository's instruction files"
+	}
 	if started, alive := lockAlive(lockFile); alive {
-		return denyf("Commit judge: still checking this push against the skills (started %d s ago). Run the same command again in a minute.", int(time.Since(started).Seconds()))
+		return denyf("Commit judge: still checking this push against %s (started %d s ago). Run the same command again in a minute.", against, int(time.Since(started).Seconds()))
 	}
 	planLog := map[string]any{"top": top, "session": session, "files": len(files), "naive": p.Naive, "planned": len(p.Checkers), "by_skill": CheckersBySkill(p.Checkers), "est_usd": p.EstUSD}
 	if why := BudgetRefusal(p.Checkers, p.EstUSD, files, s.MaxCheckers, s.MaxUSD); why != "" {
@@ -337,9 +472,9 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	}
 	token, err := takeLock(lockFile, JobTimeout(len(p.Checkers), s.Concurrency, s.Timeout))
 	if err != nil {
-		return deny("Commit judge: still checking this push against the skills. Run the same command again in a minute.")
+		return denyf("Commit judge: still checking this push against %s. Run the same command again in a minute.", against)
 	}
-	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, s, store)
+	job, err := writeJob(top, session, ch.Branch, key, ch.Head, files, p, ported, jc, s, store)
 	if err != nil {
 		releaseLock(lockFile, token)
 		return denyf("Commit judge: %v; run the same command again.", err)
@@ -363,6 +498,13 @@ func startOrAnswer(top, session string, ch *Change, files []File, p *PushPlan, p
 	what := "the branch adds"
 	if ch.SinceJudged {
 		what = "changed since the last judged push"
+	}
+	if p.RootOnly {
+		notJudged := ""
+		if len(p.Skipped) > 0 {
+			notJudged = fmt.Sprintf(" Not judged: generated or lock files (%s).", strings.Join(p.Skipped, ", "))
+		}
+		return denyf("Commit judge: root judge only: no files are mapped to skills. Started checking this push (%d files %s) against the repository's instruction files; it takes a few minutes.%s Run the same command again: it then passes, or lists what to fix.", len(files), what, notJudged)
 	}
 	return denyf("Commit judge: started checking this push (%d files %s, %d checkers and a parent judge) against the skills; it takes a few minutes. Run the same command again: it then passes, or lists what to fix.", len(files), what, len(p.Checkers))
 }
@@ -446,7 +588,7 @@ func releaseLock(lockFile, token string) {
 
 // writeJob writes each checker's diff (and delta, on a follow-up) and returns
 // the job.
-func writeJob(top, session, branch, key, head string, files []File, p *PushPlan, ported *Ported, s Settings, store *Store) (*Job, error) {
+func writeJob(top, session, branch, key, head string, files []File, p *PushPlan, ported *Ported, jc judgeContext, s Settings, store *Store) (*Job, error) {
 	if err := ensureDir(s.StateDir); err != nil {
 		return nil, fmt.Errorf("creating judge state dir: %w", err)
 	}
@@ -456,7 +598,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		id := pathsKey(c.Files)
 		if _, ok := diffFiles[id]; !ok {
 			f := store.path(fmt.Sprintf("change-%s-%d.patch", key, len(diffFiles)))
-			if err := os.WriteFile(f, []byte(CheckerDiff(c.Files, p.ByFile)), 0o644); err != nil {
+			if err := os.WriteFile(f, []byte(NumberedDiff(CheckerDiff(c.Files, p.ByFile))), 0o644); err != nil {
 				return nil, err
 			}
 			diffFiles[id] = f
@@ -464,12 +606,8 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		c.DiffFile = diffFiles[id]
 	}
 	whole := store.path("change-" + key + ".patch")
-	if err := os.WriteFile(whole, []byte(p.Diff), 0o644); err != nil {
+	if err := os.WriteFile(whole, []byte(NumberedDiff(p.Diff)), 0o644); err != nil {
 		return nil, err
-	}
-	claudeMd := ""
-	if data, err := os.ReadFile(filepath.Join(top, "CLAUDE.md")); err == nil {
-		claudeMd = string(data)
 	}
 	var principles []Principle
 	for _, sk := range p.Skills {
@@ -483,6 +621,7 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		if err != nil {
 			return nil, err
 		}
+		// The delta is already numbered; its parts keep their numbers.
 		deltaBy := DiffByFile(string(data))
 		deltas := map[string]string{}
 		for i := range p.Checkers {
@@ -498,14 +637,20 @@ func writeJob(top, session, branch, key, head string, files []File, p *PushPlan,
 		}
 	}
 	readDirs := append(append([]string{}, s.SkillDirs...), s.StateDir)
+	runID, err := NewRunID(time.Now())
+	if err != nil {
+		store.Log(map[string]any{"top": top, "error": "the run is not recorded: " + err.Error()})
+	}
 	return &Job{
-		Top: top, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr,
+		RunID: runID, Branch: branch,
+		Top: top, Project: s.Project, Session: session, Checkers: p.Checkers, FollowUp: fu, DeltaError: deltaErr, ContextMissing: jc.missing, RootOnly: p.RootOnly, SkippedFiles: p.Skipped,
 		Parent: ParentInput{
-			Policy: s.SeverityPolicy, Top: top, Principles: principles, ClaudeMd: claudeMd, Files: files,
+			Policy: s.SeverityPolicy, Top: top, Principles: principles, Context: jc.files, Files: files,
 			DiffFile: whole, Ported: ported, RequirePlan: s.RequirePlan, PlanDirs: s.PlanPaths,
 		},
 		ReadDirs: readDirs, EstUSD: p.EstUSD, CheckerUSD: p.Costs.Checker, ParentUSD: p.Costs.Parent,
 		Concurrency: s.Concurrency, Checker: s.CheckerModel, ParentModel: s.ParentModel,
+		CheckerEffort: s.CheckerEffort, ParentEffort: s.ParentEffort,
 		TimeoutSecs: int(s.Timeout.Seconds()), Bin: s.ClaudeBin,
 	}, nil
 }
@@ -522,6 +667,10 @@ type DryRunReport struct {
 	EstUSD   float64        `json:"est_usd"`
 	Refused  bool           `json:"refused"`
 	TooBig   string         `json:"too_big,omitempty"`
+	// RootOnly is a plan with no skill map: the root judge alone.
+	RootOnly bool `json:"root_only,omitempty"`
+	// Skipped are the root-only push's files not judged (RootOnlyFiles).
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // DryRun plans a push of base..head of the checkout at dir, starting nothing.
@@ -534,18 +683,47 @@ func DryRun(dir, base, head string, load func(top string) (Settings, []engine.Ma
 	if err != nil {
 		return nil, err
 	}
-	m := NewSkillMap(s, rules)
-	if m == nil {
-		return nil, errors.New("no skill map for this repository")
+	if s.Skipped {
+		return nil, errors.New("this repository is skipped")
 	}
+	m := NewSkillMap(s, rules)
 	out, _ := git(top, "diff", "--name-only", base, head)
-	files := PushFiles(top, m, base, head, lines(out))
-	p, err := PlanPush(top, base, head, files, m, s, AverageCosts(s.LogFile()))
+	var files []File
+	var skipped []string
+	if m == nil {
+		ctxFiles, _, err := LoadContext(top, s.ContextPicks)
+		if err != nil {
+			return nil, fmt.Errorf("loading the root judge's context: %w", err)
+		}
+		if len(ctxFiles) == 0 {
+			return nil, errors.New("no skill map and no instruction files for this repository: its pushes are not judged")
+		}
+		files, skipped = RootOnlyFiles(top, head, lines(out))
+	} else {
+		files = PushFiles(top, m, base, head, lines(out))
+	}
+	costs, err := AverageCosts(s.LogFile(), s.CheckerModel, s.CheckerEffort, s.ParentModel, s.ParentEffort)
+	if err != nil {
+		return nil, fmt.Errorf("estimating the run: %w", err)
+	}
+	p, err := PlanPush(top, base, head, files, m, s, costs)
 	if err != nil {
 		return nil, err
 	}
-	r := &DryRunReport{Naive: p.Naive, Checkers: len(p.Checkers), BySkill: CheckersBySkill(p.Checkers), EstUSD: p.EstUSD, TooBig: p.TooBig}
+	r := &DryRunReport{
+		Naive:    p.Naive,
+		Checkers: len(p.Checkers),
+		BySkill:  CheckersBySkill(p.Checkers),
+		EstUSD:   p.EstUSD,
+		TooBig:   p.TooBig,
+		RootOnly: p.RootOnly,
+		Skipped:  skipped,
+	}
 	for _, f := range files {
+		if p.RootOnly {
+			r.Files = append(r.Files, f.Path)
+			continue
+		}
 		r.Files = append(r.Files, f.Path+": "+strings.Join(f.Skills, ", "))
 	}
 	r.Refused = p.TooBig == "" && BudgetRefusal(p.Checkers, p.EstUSD, files, s.MaxCheckers, s.MaxUSD) != ""

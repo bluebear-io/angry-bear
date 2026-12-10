@@ -324,3 +324,31 @@ func TestScanSkillsMdcFallsBackToFileStem(t *testing.T) {
 		t.Errorf("Name = %q, want %q (file stem fallback)", skills[0].Name, "linting")
 	}
 }
+
+func TestScanSkillsFollowsSymlinkedRoot(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	writeFixture(t,
+		filepath.Join(tmpDir, ".agents", "skills", "git", "SKILL.md"),
+		validClaudeSkill("git", "Git workflow"),
+	)
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmpDir, ".claude", "skills")
+	if err := os.Symlink(filepath.Join("..", ".agents", "skills"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	skills, err := ScanSkills([]string{link})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(skills) != 1 || skills[0].Name != "git" {
+		t.Fatalf("got skills %+v, want one skill named git", skills)
+	}
+	if skills[0].Source != filepath.Join(link, "git", "SKILL.md") {
+		t.Errorf("got Source %q, want %q", skills[0].Source, filepath.Join(link, "git", "SKILL.md"))
+	}
+}

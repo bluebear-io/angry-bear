@@ -8,6 +8,7 @@
 package judge
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -18,8 +19,9 @@ import (
 
 // Defaults of the judge's settings.
 const (
-	DefaultCheckerModel = "sonnet"
-	DefaultParentModel  = "opus"
+	DefaultCheckerModel = "claude-opus-5-5"
+	DefaultParentModel  = "claude-opus-5-5"
+	DefaultEffort       = "medium"
 	DefaultMaxCheckers  = 12
 	// DefaultMergeUnderLines: a skill is one reviewer holding all its aspects
 	// whatever its files' size (no per-aspect splitting).
@@ -27,10 +29,6 @@ const (
 	DefaultConcurrency     = 6
 	DefaultMaxDiffBytes    = 1_500_000
 	DefaultTimeoutMinutes  = 15
-	// DefaultCheckerUSD and DefaultParentUSD are what a session is assumed to
-	// cost before the log has any.
-	DefaultCheckerUSD = 0.17
-	DefaultParentUSD  = 0.37
 	// WasteFactor: the checkers stop when they spend this many times their
 	// estimate. OneCheckerWasteFactor: or when one costs this many times the
 	// average checker.
@@ -43,9 +41,19 @@ const (
 
 // Settings are the judge's resolved settings: every field has a value.
 type Settings struct {
-	Enabled         bool
+	Enabled bool
+	// Skipped is true when the user skipped the repository: it gets no judging.
+	Skipped bool
+	// Project is the repository's project key, recorded with each run so the
+	// console can place the run after its checkout is gone.
+	Project string
+	// ContextPicks are the files the root judge reads after AGENTS.md and
+	// CLAUDE.md, relative to the repository root.
+	ContextPicks    []string
 	CheckerModel    string
 	ParentModel     string
+	CheckerEffort   string
+	ParentEffort    string
 	MaxCheckers     int
 	MaxUSD          float64
 	Concurrency     int
@@ -65,8 +73,12 @@ type Settings struct {
 
 // Resolve fills every zero field of cfg with its default. home is the user's
 // home directory; skillPaths are the repository's configured skill paths
-// (relative to top unless absolute).
-func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Settings {
+// (relative to top unless absolute). An invalid value is an error.
+func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) (Settings, error) {
+	err := engine.ValidateJudge(cfg)
+	if err != nil {
+		return Settings{}, fmt.Errorf("invalid judge settings: %w", err)
+	}
 	c := engine.JudgeConfig{}
 	if cfg != nil {
 		c = *cfg
@@ -75,6 +87,8 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		Enabled:         c.Enabled != nil && *c.Enabled,
 		CheckerModel:    orString(c.CheckerModel, DefaultCheckerModel),
 		ParentModel:     orString(c.ParentModel, DefaultParentModel),
+		CheckerEffort:   orString(c.CheckerEffort, DefaultEffort),
+		ParentEffort:    orString(c.ParentEffort, DefaultEffort),
 		MaxCheckers:     orInt(c.MaxCheckers, DefaultMaxCheckers),
 		MaxUSD:          math.Inf(1), // no cost cap: a big push's cost is paid and logged
 		Concurrency:     orInt(c.Concurrency, DefaultConcurrency),
@@ -82,7 +96,7 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		MaxDiffBytes:    orInt(c.MaxDiffBytes, DefaultMaxDiffBytes),
 		Timeout:         time.Duration(orInt(c.TimeoutMinutes, DefaultTimeoutMinutes)) * time.Minute,
 		SeverityPolicy:  orString(c.SeverityPolicy, DefaultSeverityPolicy),
-		StateDir:        orString(c.StateDir, filepath.Join(home, ".angry-bear", "judge")),
+		StateDir:        StateDir(cfg, home),
 		SkillMap:        c.SkillMap,
 		IgnoreSkills:    c.IgnoreSkills,
 		PlanPaths:       c.PlanPaths,
@@ -103,7 +117,16 @@ func Resolve(cfg *engine.JudgeConfig, home, top string, skillPaths []string) Set
 		}
 		s.SkillDirs = append(s.SkillDirs, d)
 	}
-	return s
+	return s, nil
+}
+
+// StateDir is where the judge keeps its state. It does not validate cfg, so
+// recorded runs stay readable while the model or effort settings are invalid.
+func StateDir(cfg *engine.JudgeConfig, home string) string {
+	if cfg != nil && cfg.StateDir != "" {
+		return cfg.StateDir
+	}
+	return filepath.Join(home, ".angry-bear", "judge")
 }
 
 // LogFile is the judge's log of sessions and runs (JSON lines).

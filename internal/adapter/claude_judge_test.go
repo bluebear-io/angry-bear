@@ -26,8 +26,8 @@ func TestHelperClaude(t *testing.T) {
 			fmt.Print("not marked as a judge session")
 			os.Exit(0)
 		}
-		out, _ := json.Marshal(map[string]any{"result": "echo:" + string(prompt), "total_cost_usd": 0.12})
-		fmt.Print(string(out))
+		out, _ := json.Marshal(map[string]any{"type": "result", "result": "echo:" + string(prompt), "total_cost_usd": 0.12})
+		fmt.Println(string(out))
 		os.Exit(0)
 	default:
 		fmt.Fprint(os.Stderr, "it broke")
@@ -45,7 +45,7 @@ func fakeClaude(t *testing.T, mode string) *ClaudeJudgeRunner {
 }
 
 func TestClaudeJudgeRunner(t *testing.T) {
-	req := judge.SessionRequest{Model: "sonnet", Prompt: "judge this", Dir: t.TempDir()}
+	req := judge.SessionRequest{Model: "claude-sonnet-5-5", Effort: "medium", Prompt: "judge this", Dir: t.TempDir()}
 	res := runHelper(fakeClaude(t, "ok"), req)
 	if res.Err != nil || res.Text != "echo:judge this" || res.CostUSD == nil || *res.CostUSD != 0.12 {
 		t.Errorf("result = %+v", res)
@@ -62,8 +62,8 @@ func runHelper(r *ClaudeJudgeRunner, req judge.SessionRequest) judge.SessionResu
 }
 
 func TestJudgeArgs(t *testing.T) {
-	args := strings.Join(JudgeArgs(judge.SessionRequest{Model: "opus", Prompt: "secret prompt", ReadDirs: []string{"/skills"}}), " ")
-	for _, want := range []string{"-p", "--output-format json", "--model opus", "--allowedTools Read,Grep,Glob", "--disallowedTools Bash,Edit,Write", "--add-dir /skills"} {
+	args := strings.Join(JudgeArgs(judge.SessionRequest{Model: "opus", Effort: "high", Prompt: "secret prompt", ReadDirs: []string{"/skills"}}), " ")
+	for _, want := range []string{"-p", "--output-format stream-json", "--verbose", "--model opus", "--effort high", "--allowedTools Read,Grep,Glob", "--disallowedTools Bash,Edit,Write", "--add-dir /skills"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q: %s", want, args)
 		}
@@ -73,15 +73,13 @@ func TestJudgeArgs(t *testing.T) {
 	}
 }
 
-func TestParseClaudeEnvelope(t *testing.T) {
-	if r := ParseClaudeEnvelope(`{"result":"hi","total_cost_usd":1.5}`); r.Text != "hi" || *r.CostUSD != 1.5 || r.Err != nil {
-		t.Errorf("envelope = %+v", r)
-	}
-	if r := ParseClaudeEnvelope("raw text"); r.Text != "raw text" || r.CostUSD != nil {
-		t.Errorf("raw = %+v", r)
-	}
-	if r := ParseClaudeEnvelope(`{"result":"limit","is_error":true}`); r.Err == nil {
-		t.Error("an error envelope is an error")
+func TestJudgeRunnerRejectsAnEmptyModelOrEffort(t *testing.T) {
+	r := &ClaudeJudgeRunner{Bin: "/nonexistent/claude"}
+	for _, req := range []judge.SessionRequest{{Effort: "medium"}, {Model: "claude-opus-5-5"}} {
+		res := r.Run(context.Background(), req)
+		if res.Err == nil || !strings.Contains(res.Err.Error(), "needs a model and an effort") {
+			t.Errorf("Run(%+v) error = %v, want one saying it needs a model and an effort", req, res.Err)
+		}
 	}
 }
 

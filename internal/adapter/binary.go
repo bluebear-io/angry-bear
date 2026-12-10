@@ -51,7 +51,8 @@ func binaryGone(command string) bool {
 }
 
 // withoutGoneHooks drops the PreToolUse entries whose angry-bear hook runs a
-// binary that no longer exists, so installing again repairs them.
+// binary that is gone or that the next Homebrew upgrade deletes, so
+// installing again repairs them.
 func withoutGoneHooks(preToolUse []any) []any {
 	var kept []any
 	for _, entry := range preToolUse {
@@ -77,7 +78,7 @@ func runsGoneBinary(entry any) bool {
 			continue
 		}
 		cmd, ok := hookMap["command"].(string)
-		if ok && strings.Contains(cmd, "angry-bear hook") && binaryGone(cmd) {
+		if ok && strings.Contains(cmd, "angry-bear hook") && (binaryGone(cmd) || versionedCask(cmd)) {
 			return true
 		}
 	}
@@ -99,4 +100,12 @@ func HookInstalled(config []byte) bool {
 		}
 	}
 	return true
+}
+
+// versionedCask reports whether a hook command runs the versioned file of a
+// Homebrew cask (Caskroom/angry-bear/<version>/angry-bear), which Homebrew
+// deletes on the next upgrade.
+func versionedCask(command string) bool {
+	bin, _, _ := strings.Cut(command, " hook ")
+	return strings.Contains(filepath.ToSlash(bin), "/Caskroom/angry-bear/")
 }

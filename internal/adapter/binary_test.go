@@ -121,3 +121,34 @@ func TestHookInstalled(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeInstallHookReplacesHookOnVersionedHomebrewFile(t *testing.T) {
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+		t.Fatalf("creating .claude: %v", err)
+	}
+	versioned, link := writeCask(t)
+	settings := `{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + versioned + ` hook claude"}]}]}}`
+	settingsPath := filepath.Join(claudeDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(settings), 0o644); err != nil {
+		t.Fatalf("writing settings: %v", err)
+	}
+
+	a := &ClaudeAdapter{HomeDir: home, BinaryPath: link}
+	if err := a.InstallHook(home); err != nil {
+		t.Fatalf("InstallHook: %v", err)
+	}
+
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("reading settings: %v", err)
+	}
+	got := string(data)
+	if strings.Contains(got, versioned) {
+		t.Errorf("settings still run the versioned file %s, which the next upgrade deletes:\n%s", versioned, got)
+	}
+	if !strings.Contains(got, link+" hook claude") {
+		t.Errorf("settings do not run %s:\n%s", link, got)
+	}
+}

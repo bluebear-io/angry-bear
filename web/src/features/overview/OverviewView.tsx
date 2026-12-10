@@ -15,16 +15,9 @@ export type OverviewViewProps = {
   events: QueryState<AngerEvent[]>
   // Ready with null means the judge has not run yet.
   latestRun: QueryState<LatestRunSummary | null>
-  showProject: boolean
 }
 
-export const OverviewView = ({
-  bear,
-  hooks,
-  events,
-  latestRun,
-  showProject,
-}: OverviewViewProps) => {
+export const OverviewView = ({ bear, hooks, events, latestRun }: OverviewViewProps) => {
   const renderSection = (title: string, body: ReactNode) => (
     <Card>
       <CardHeader>
@@ -69,7 +62,7 @@ export const OverviewView = ({
         emptyMessage="No events yet. Hook activity will appear here."
         isEmpty={(items) => items.length === 0}
       >
-        {(items) => <EventsTableView events={items} variant="compact" showProject={showProject} />}
+        {(items) => <EventsTableView events={items} variant="compact" />}
       </QueryStateView>
     )
 

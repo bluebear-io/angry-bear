@@ -76,12 +76,17 @@ homebrew_casks:
     binaries: [angry-bear]
     # angry-bear ships unsigned binaries; strip the quarantine flag Homebrew
     # sets on cask downloads so macOS Gatekeeper doesn't block execution.
+    # Then install the agent hooks through the stable bin link, so a fresh
+    # install enforces at once and an upgrade repairs hooks that named the
+    # previous version's file.
     hooks:
       post:
         install: |
           if OS.mac?
             system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/angry-bear"]
           end
+          system_command "#{HOMEBREW_PREFIX}/bin/angry-bear", args: ["enable"],
+                         env: { "PATH" => "#{HOMEBREW_PREFIX}/bin:/usr/bin:/bin" }
 
 release:
   github:

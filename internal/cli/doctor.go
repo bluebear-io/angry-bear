@@ -277,6 +277,14 @@ func checkAgentHook(projectRoot, agentName string, hookAdapter adapter.HookAdapt
 			FixHint: fmt.Sprintf("Run 'angry-bear add' to install hooks for %s.", agentName),
 		}
 	}
+	if !adapter.HookInstalled(data) {
+		return checkResult{
+			Name:    name,
+			Passed:  false,
+			Detail:  "the hook runs an angry-bear binary that no longer exists",
+			FixHint: "Run 'angry-bear enable' to point the hook at this angry-bear.",
+		}
+	}
 
 	return checkResult{
 		Name:   name,

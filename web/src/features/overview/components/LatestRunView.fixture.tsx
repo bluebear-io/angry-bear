@@ -7,6 +7,7 @@ const run: LatestRunSummary = {
   branch: 'feat/console-v2',
   started: '2026-12-08T10:00:00Z',
   checkerCount: 4,
+  rootOnly: false,
   outcome: 'refused',
   violationCount: 2,
   message: 'Two blocking violations.',
@@ -30,6 +31,7 @@ export default {
           ...run,
           outcome: 'overridden',
           checkerCount: 0,
+          rootOnly: false,
           violationCount: 0,
           message: undefined,
         }}

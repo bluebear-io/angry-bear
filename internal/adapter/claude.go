@@ -167,6 +167,8 @@ func (a *ClaudeAdapter) InstallHook(projectDir string) error {
 		preToolUse = existing
 	}
 
+	preToolUse = withoutGoneHooks(preToolUse)
+
 	// Check if angry-bear hook already exists (idempotency check)
 	if angryBearHookExists(preToolUse) {
 		return nil

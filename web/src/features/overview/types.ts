@@ -5,6 +5,7 @@ export type LatestRunSummary = {
   branch: string
   started: string
   checkerCount: number
+  rootOnly: boolean
   outcome: RunOutcome
   violationCount: number
   message: string | undefined

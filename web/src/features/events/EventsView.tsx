@@ -58,7 +58,7 @@ export const EventsView = ({
     visibleEvents.length === 0 ? (
       <StateMessageView kind="empty" message="No matching events." />
     ) : (
-      <EventsTableView events={visibleEvents} variant="full" showProject />
+      <EventsTableView events={visibleEvents} variant="full" />
     )
 
   const renderBody = () => (

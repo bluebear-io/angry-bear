@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"os/exec"
 
 	"github.com/bluebear-io/angry-bear/internal/adapter"
 	"github.com/bluebear-io/angry-bear/internal/cli"
@@ -24,11 +24,7 @@ func main() {
 	// to this binary, not a PATH-relative name. This propagates to all
 	// adapters created by NewRegistry.
 	if exe, err := os.Executable(); err == nil {
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-			adapter.SetRegistryDefaults("", resolved)
-		} else {
-			adapter.SetRegistryDefaults("", exe)
-		}
+		adapter.SetRegistryDefaults("", adapter.StableBinaryPath(exe, exec.LookPath))
 	}
 
 	cli.SetVersionInfo(version, commit, date)

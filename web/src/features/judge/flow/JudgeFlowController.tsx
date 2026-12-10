@@ -44,7 +44,7 @@ export const JudgeFlowController = ({
   )
   const flowState = useMemo(() => toQueryState(data, [run.error]), [data, run.error])
 
-  const elapsedSeconds = useElapsedSeconds(current?.meta.started, current?.summary.durationSeconds)
+  const elapsedSeconds = useElapsedSeconds(current?.meta.started, current?.summary)
   const checker =
     openChecker === undefined
       ? undefined

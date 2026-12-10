@@ -128,7 +128,7 @@ func CheckHookHealth() map[string]bool {
 		if err != nil {
 			continue
 		}
-		health[name] = strings.Contains(string(data), "angry-bear hook")
+		health[name] = adapter.HookInstalled(data)
 	}
 	return health
 }

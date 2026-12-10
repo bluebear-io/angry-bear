@@ -1,8 +1,8 @@
-import { useMemo } from 'react'
 import { Text } from '@components/base/Text'
 import { DataTableView } from '@components/composite/dataTable/DataTableView'
 import { TruncationTooltipCell } from '@components/composite/dataTable/TruncationTooltipCell'
 import { cn } from '@shared/utils/cn'
+import { formatEventTime } from '@shared/utils/time'
 import { eventToneClass } from './eventTone'
 import type { ColumnSpec } from '@components/composite/dataTable/types'
 import type { AngerEvent } from '@api/apiTypes'
@@ -12,7 +12,6 @@ export type EventsTableVariant = 'full' | 'compact'
 export type EventsTableViewProps = {
   events: AngerEvent[]
   variant: EventsTableVariant
-  showProject: boolean
 }
 
 const textCell = (pick: (event: AngerEvent) => string) => (event: AngerEvent) => (
@@ -25,6 +24,17 @@ const actionCell = (event: AngerEvent) => (
   </Text>
 )
 
+// Skill loads and expiries call no tool and touch no file.
+const toolOf = (event: AngerEvent) => {
+  if (event.isLoad) return 'Skill loaded'
+  if (event.isExpire) return 'Skill expired'
+  return event.tool
+}
+
+const timeOf = (event: AngerEvent) => (event.at ? formatEventTime(event.at) : event.time)
+
+const pathOf = (event: AngerEvent) => event.path || '—'
+
 const column = (
   id: string,
   header: string,
@@ -34,24 +44,25 @@ const column = (
 ): ColumnSpec<AngerEvent> => ({ id, header, width, flex, render: textCell(pick) })
 
 const FULL_COLUMNS: ColumnSpec<AngerEvent>[] = [
-  column('time', 'Time', 'sm', (event) => event.time),
+  column('time', 'Time', 'md', timeOf),
   { id: 'action', header: 'Action', width: 'sm', render: actionCell },
+  column('project', 'Project', 'md', (event) => event.project),
   column('session', 'Session', 'sm', (event) => event.session),
   column('agent', 'Agent', 'sm', (event) => event.agent),
-  column('tool', 'Tool', 'sm', (event) => event.tool),
+  column('tool', 'Tool', 'sm', toolOf),
   column('skill', 'Skill', 'md', (event) => event.skill),
-  column('path', 'Path', 'lg', (event) => event.path, true),
+  column('path', 'Path', 'lg', pathOf, true),
 ]
 
 const COMPACT_COLUMNS: ColumnSpec<AngerEvent>[] = [
-  column('time', 'Time', 'sm', (event) => event.time),
+  column('time', 'Time', 'md', timeOf),
   { id: 'action', header: 'Action', width: 'sm', render: actionCell },
-  column('tool', 'Tool', 'sm', (event) => event.tool),
+  column('project', 'Project', 'md', (event) => event.project),
+  column('agent', 'Agent', 'sm', (event) => event.agent),
+  column('tool', 'Tool', 'sm', toolOf),
   column('skill', 'Skill', 'md', (event) => event.skill),
-  column('path', 'Path', 'lg', (event) => event.path, true),
+  column('path', 'Path', 'lg', pathOf, true),
 ]
-
-const PROJECT_COLUMN = column('project', 'Project', 'md', (event) => event.project)
 
 const COLUMNS_BY_VARIANT: Record<EventsTableVariant, ColumnSpec<AngerEvent>[]> = {
   full: FULL_COLUMNS,
@@ -60,14 +71,6 @@ const COLUMNS_BY_VARIANT: Record<EventsTableVariant, ColumnSpec<AngerEvent>[]> =
 
 const eventKey = (event: AngerEvent, index: number) => `${event.at ?? event.time}-${index}`
 
-// The project sits after the action, where a reader scans for it.
-const columnsFor = (variant: EventsTableVariant, showProject: boolean) => {
-  const [time, action, ...rest] = COLUMNS_BY_VARIANT[variant]
-  return showProject ? [time, action, PROJECT_COLUMN, ...rest] : COLUMNS_BY_VARIANT[variant]
-}
-
-export const EventsTableView = ({ events, variant, showProject }: EventsTableViewProps) => {
-  const columns = useMemo(() => columnsFor(variant, showProject), [variant, showProject])
-
-  return <DataTableView columns={columns} rows={events} getRowKey={eventKey} />
-}
+export const EventsTableView = ({ events, variant }: EventsTableViewProps) => (
+  <DataTableView columns={COLUMNS_BY_VARIANT[variant]} rows={events} getRowKey={eventKey} />
+)

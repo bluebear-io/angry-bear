@@ -1,3 +1,4 @@
+import { formatStarted } from '@shared/utils/time'
 import { Link } from '@tanstack/react-router'
 import { Badge } from '@components/base/Badge'
 import { Button } from '@components/base/Button'
@@ -51,7 +52,8 @@ export const LatestRunView = ({ run }: LatestRunViewProps) => (
       {renderOutcome(run.outcome)}
     </div>
     <Text variant="caption">
-      Started {run.started} · {plural(run.checkerCount, 'checker')} ·{' '}
+      Started {formatStarted(run.started)} ·{' '}
+      {run.rootOnly ? 'root judge only' : plural(run.checkerCount, 'checker')} ·{' '}
       {plural(run.violationCount, 'violation')}
     </Text>
     {run.message && <Text variant="bodySmall">{run.message}</Text>}

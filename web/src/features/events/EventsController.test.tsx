@@ -8,8 +8,8 @@ import { rawProject } from '@test/payloads'
 import { server } from '@test/server'
 import { EventsController } from './EventsController'
 
-const rawEvent = (project: string, key: string, tool: string) => ({
-  time: '10:42:07',
+const rawEvent = (project: string, key: string, tool: string, time = '10:42') => ({
+  time,
   action: 'ALLOW',
   project,
   key,
@@ -72,5 +72,28 @@ describe('EventsController', () => {
     store.dispatch(setProjects(['k2']))
 
     await waitFor(() => expect(requested).toContainEqual(['k2']))
+  })
+
+  it('lists the newest events first and names the repo and agent with one project', async () => {
+    server.use(
+      http.get('/api/projects', () => HttpResponse.json({ data: [rawProject('k1', 'acme')] })),
+      http.get('/api/events', () =>
+        HttpResponse.json({
+          data: [rawEvent('acme', 'k1', 'Edit', '10:05'), rawEvent('acme', 'k1', 'Write', '09:00')],
+        })
+      )
+    )
+    render(
+      <Provider store={makeStore()}>
+        <EventsController />
+      </Provider>
+    )
+
+    await screen.findByText('10:05')
+    const [, first, second] = screen.getAllByRole('row')
+    expect(within(first).getByText('10:05')).toBeInTheDocument()
+    expect(within(second).getByText('09:00')).toBeInTheDocument()
+    expect(within(first).getByText('acme')).toBeInTheDocument()
+    expect(within(first).getByText('claude')).toBeInTheDocument()
   })
 })

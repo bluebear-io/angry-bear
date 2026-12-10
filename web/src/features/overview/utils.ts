@@ -7,16 +7,17 @@ export const hookStatuses = (agents: AgentHealth[]): HookStatus[] =>
     .map(({ agent, installed }) => ({ agent, installed }))
     .sort((a, b) => a.agent.localeCompare(b.agent))
 
-// The event cache is oldest first; the overview shows the newest first.
+// The server sends events newest first.
 export const recentEvents = (events: AngerEvent[], count: number): AngerEvent[] =>
-  events.slice(-count).reverse()
+  events.slice(0, count)
 
 export const summarizeRun = (run: RunListItem): LatestRunSummary => ({
   id: run.id,
   branch: run.branch,
   started: run.started,
   checkerCount: run.checkers?.length ?? 0,
+  rootOnly: run.rootOnly ?? false,
   outcome: runOutcome(run.summary),
-  violationCount: run.summary.blocking + run.summary.warnings,
+  violationCount: run.summary.blocking + run.summary.warnings + (run.summary.overridden ?? 0),
   message: run.summary.message,
 })

@@ -13,12 +13,7 @@ export const optionsByColumn = (events: AngerEvent[]): Record<EventFilterColumn,
   skill: uniqueValues(events, 'skill'),
 })
 
-// The event cache is oldest first; the log shows the newest first.
 export const filterEvents = (events: AngerEvent[], filters: EventFilters): AngerEvent[] =>
-  events
-    .filter((event) =>
-      FILTER_COLUMNS.every(
-        ({ id }) => filters[id] === ALL_FILTER_VALUE || event[id] === filters[id]
-      )
-    )
-    .reverse()
+  events.filter((event) =>
+    FILTER_COLUMNS.every(({ id }) => filters[id] === ALL_FILTER_VALUE || event[id] === filters[id])
+  )
